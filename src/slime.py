@@ -226,23 +226,6 @@ def deco_herbs(px, cx, y0, u):
         px.ellipse((x - 9 * u, y1 - 6 * u, x + 9 * u, y1 + 8 * u), fill=(226, 70, 90), outline=INK, width=max(2, int(3 * u)))
 
 
-def deco_bat(px, cx, cy, u, s=1.0):
-    """Kelelawar imut bergantung terbalik (statis)."""
-    k = u * s
-    px.line((cx, cy - 70 * k, cx, cy - 18 * k), fill=INK, width=max(2, int(4 * k)))
-    col = (84, 64, 128)
-    for sg in (-1, 1):  # sayap terlipat
-        px.polygon([(cx, cy - 10 * k), (cx + sg * 64 * k, cy - 34 * k), (cx + sg * 50 * k, cy + 10 * k),
-                    (cx + sg * 34 * k, cy + 2 * k), (cx + sg * 22 * k, cy + 30 * k)], fill=col, outline=INK)
-    px.ellipse((cx - 28 * k, cy - 22 * k, cx + 28 * k, cy + 36 * k), fill=(108, 84, 156), outline=INK, width=max(2, int(4 * k)))
-    for sg in (-1, 1):
-        px.polygon([(cx + sg * 8 * k, cy + 28 * k), (cx + sg * 24 * k, cy + 34 * k), (cx + sg * 20 * k, cy + 52 * k)], fill=col, outline=INK)
-        px.ellipse((cx + sg * 12 * k - 8 * k, cy + 4 * k - 8 * k, cx + sg * 12 * k + 8 * k, cy + 4 * k + 8 * k), fill=(255, 255, 255), outline=INK)
-        px.ellipse((cx + sg * 12 * k - 3 * k, cy + 4 * k - 3 * k, cx + sg * 12 * k + 3 * k, cy + 4 * k + 5 * k), fill=INK)
-    px.polygon([(cx - 6 * k, cy + 18 * k), (cx - 2 * k, cy + 18 * k), (cx - 4 * k, cy + 25 * k)], fill=(255, 255, 255))
-    px.polygon([(cx + 2 * k, cy + 18 * k), (cx + 6 * k, cy + 18 * k), (cx + 4 * k, cy + 25 * k)], fill=(255, 255, 255))
-
-
 def deco_books(bg, px, cx, gy, u):
     """Tumpukan buku mantra + lilin menyala."""
     cols = ((150, 60, 110), (60, 100, 160), (90, 140, 90))
@@ -268,34 +251,6 @@ def deco_books(bg, px, cx, gy, u):
     px.polygon([(cxx, y - 104 * u), (cxx + 7 * u, y - 88 * u), (cxx, y - 80 * u), (cxx - 7 * u, y - 88 * u)], fill=(255, 230, 120))
 
 
-def deco_cat(px, cx, gy, u):
-    """Kucing hitam imut duduk dengan lonceng di kalung."""
-    blk, blk2 = (52, 46, 66), (74, 66, 92)
-    px.arc((cx + 38 * u, gy - 120 * u, cx + 130 * u, gy - 10 * u), 280, 120, fill=INK, width=max(6, int(24 * u)))  # ekor
-    px.arc((cx + 38 * u, gy - 120 * u, cx + 130 * u, gy - 10 * u), 280, 120, fill=blk, width=max(3, int(15 * u)))
-    px.ellipse((cx - 64 * u, gy - 120 * u, cx + 64 * u, gy), fill=blk, outline=INK, width=max(3, int(6 * u)))
-    px.ellipse((cx - 28 * u, gy - 70 * u, cx + 28 * u, gy - 6 * u), fill=blk2)
-    for sg in (-1, 1):
-        px.ellipse((cx + sg * 30 * u - 20 * u, gy - 22 * u, cx + sg * 30 * u + 20 * u, gy + 2 * u), fill=blk, outline=INK, width=max(2, int(4 * u)))
-    hy = gy - 150 * u
-    for sg in (-1, 1):  # telinga
-        px.polygon([(cx + sg * 22 * u, hy - 46 * u), (cx + sg * 58 * u, hy - 96 * u), (cx + sg * 62 * u, hy - 22 * u)], fill=blk, outline=INK)
-        px.polygon([(cx + sg * 32 * u, hy - 48 * u), (cx + sg * 52 * u, hy - 80 * u), (cx + sg * 54 * u, hy - 36 * u)], fill=(214, 120, 150))
-    px.ellipse((cx - 66 * u, hy - 58 * u, cx + 66 * u, hy + 52 * u), fill=blk, outline=INK, width=max(3, int(6 * u)))
-    for sg in (-1, 1):
-        ex = cx + sg * 26 * u
-        px.ellipse((ex - 17 * u, hy - 20 * u, ex + 17 * u, hy + 18 * u), fill=(255, 226, 90), outline=INK, width=max(2, int(3 * u)))
-        px.ellipse((ex - 5 * u, hy - 16 * u, ex + 5 * u, hy + 14 * u), fill=INK)
-        px.ellipse((ex - 11 * u, hy - 14 * u, ex - 4 * u, hy - 6 * u), fill=(255, 255, 255))
-        for k in (-1, 1):
-            px.line((cx + sg * 44 * u, hy + 18 * u + k * 6 * u, cx + sg * 96 * u, hy + 12 * u + k * 16 * u), fill=INK, width=max(2, int(3 * u)))
-    px.polygon([(cx - 6 * u, hy + 18 * u), (cx + 6 * u, hy + 18 * u), (cx, hy + 27 * u)], fill=(240, 130, 160))
-    px.arc((cx - 14 * u, hy + 22 * u, cx, hy + 40 * u), 20, 170, fill=INK, width=max(2, int(3 * u)))
-    px.arc((cx, hy + 22 * u, cx + 14 * u, hy + 40 * u), 10, 160, fill=INK, width=max(2, int(3 * u)))
-    px.rounded_rectangle((cx - 44 * u, hy + 48 * u, cx + 44 * u, hy + 62 * u), radius=int(6 * u), fill=(226, 70, 90), outline=INK, width=max(2, int(3 * u)))
-    px.ellipse((cx - 10 * u, hy + 56 * u, cx + 10 * u, hy + 78 * u), fill=GOLD, outline=INK, width=max(2, int(3 * u)))
-
-
 def deco_mushrooms(px, cx, gy, u):
     for dx, sz in ((-46, 0.8), (0, 1.1), (48, 0.7)):
         x, k = cx + dx * u, u * sz
@@ -303,9 +258,6 @@ def deco_mushrooms(px, cx, gy, u):
         px.pieslice((x - 52 * k, gy - 118 * k, x + 52 * k, gy - 6 * k), 180, 360, fill=(226, 70, 90), outline=INK, width=max(2, int(4 * k)))
         for ddx, ddy, rr in ((-24, -70, 8), (10, -88, 9), (26, -62, 7)):
             px.ellipse((x + ddx * k - rr * k, gy + ddy * k - rr * k, x + ddx * k + rr * k, gy + ddy * k + rr * k), fill=(255, 255, 255))
-        for sg in (-1, 1):
-            px.ellipse((x + sg * 7 * k - 3 * k, gy - 36 * k - 3 * k, x + sg * 7 * k + 3 * k, gy - 36 * k + 4 * k), fill=INK)
-        px.arc((x - 5 * k, gy - 34 * k, x + 5 * k, gy - 24 * k), 20, 160, fill=INK, width=max(2, int(2 * k)))
 
 
 def deco_pumpkin(px, cx, gy, u):
@@ -314,9 +266,42 @@ def deco_pumpkin(px, cx, gy, u):
         px.arc((cx + dx * u - 22 * u, gy - 94 * u, cx + dx * u + 22 * u, gy - 2 * u), 100 if dx else 90, 260 if dx else 270,
                fill=(214, 108, 20), width=max(2, int(4 * u)))
     px.rounded_rectangle((cx - 9 * u, gy - 118 * u, cx + 11 * u, gy - 90 * u), radius=int(5 * u), fill=(90, 140, 70), outline=INK, width=max(2, int(4 * u)))
-    for sg in (-1, 1):
-        px.polygon([(cx + sg * 30 * u, gy - 62 * u), (cx + sg * 12 * u, gy - 62 * u), (cx + sg * 21 * u, gy - 80 * u)], fill=(255, 226, 120), outline=INK)
-    px.pieslice((cx - 28 * u, gy - 62 * u, cx + 28 * u, gy - 14 * u), 0, 180, fill=(255, 226, 120), outline=INK, width=max(2, int(3 * u)))
+
+
+def deco_lantern(px, bg, cx, cy, u):
+    """Lentera menyala tergantung (statis)."""
+    px.line((cx, cy - 90 * u, cx, cy - 30 * u), fill=INK, width=max(2, int(4 * u)))
+    S = int(300 * u)
+    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse((S * .25, S * .25, S * .75, S * .75), fill=(255, 200, 90, 130))
+    glow = glow.filter(ImageFilter.GaussianBlur(30 * u))
+    bg.paste(glow, (int(cx - S / 2), int(cy + 20 * u - S / 2)), glow)
+    px.polygon([(cx - 30 * u, cy - 30 * u), (cx + 30 * u, cy - 30 * u), (cx + 18 * u, cy - 48 * u), (cx - 18 * u, cy - 48 * u)], fill=(90, 70, 120), outline=INK)
+    px.rounded_rectangle((cx - 30 * u, cy - 30 * u, cx + 30 * u, cy + 66 * u), radius=int(10 * u), fill=(255, 226, 130), outline=INK, width=max(3, int(5 * u)))
+    px.ellipse((cx - 10 * u, cy + 4 * u, cx + 10 * u, cy + 44 * u), fill=(255, 150, 40), outline=INK, width=max(2, int(3 * u)))
+    for dx in (-30, 0, 30):
+        px.line((cx + dx * u, cy - 30 * u, cx + dx * u, cy + 66 * u), fill=INK, width=max(2, int(3 * u)))
+    px.rectangle((cx - 34 * u, cy + 66 * u, cx + 34 * u, cy + 78 * u), fill=(90, 70, 120), outline=INK)
+
+
+def deco_crystal(bg, px, cx, gy, u):
+    """Bola kristal di dudukan emas (statis)."""
+    px.polygon([(cx - 64 * u, gy), (cx + 64 * u, gy), (cx + 40 * u, gy - 40 * u), (cx - 40 * u, gy - 40 * u)], fill=(150, 90, 190), outline=INK)
+    px.rounded_rectangle((cx - 74 * u, gy - 14 * u, cx + 74 * u, gy), radius=int(6 * u), fill=GOLD, outline=INK, width=max(3, int(5 * u)))
+    r = 62 * u
+    cyy = gy - 40 * u - r * 0.85
+    S = int(2 * r)
+    ball = Image.new("RGB", (S, S))
+    bd = ImageDraw.Draw(ball)
+    for y in range(S):
+        bd.line((0, y, S, y), fill=mixc((190, 150, 255), (70, 60, 170), y / S))
+    for i, (x_, y_) in enumerate(((.35, .45), (.62, .6), (.5, .3))):
+        star(bd, x_ * S, y_ * S, 9 * u, (255, 245, 190), i)
+    m = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(m).ellipse((0, 0, S - 1, S - 1), fill=255)
+    bg.paste(ball, (int(cx - r), int(cyy - r)), m)
+    px.ellipse((cx - r, cyy - r, cx + r, cyy + r), outline=INK, width=max(3, int(6 * u)))
+    px.ellipse((cx - r * .62, cyy - r * .68, cx - r * .2, cyy - r * .3), fill=(255, 255, 255))
 
 
 def decor(bg, w, h):
@@ -327,13 +312,12 @@ def decor(bg, w, h):
     deco_window(bg, px, w * 0.15, h * 0.425, 84 * u, u)
     px = ImageDraw.Draw(bg)
     deco_herbs(px, w * 0.335, h * 0.348, u)
-    deco_bat(px, w * 0.905, h * 0.292, u, 1.0)
-    deco_bat(px, w * 0.775, h * 0.318, u, 0.72)
+    deco_lantern(px, bg, w * 0.86, h * 0.275, u)
     # foreground (lebih dekat kamera: lebih besar)
     deco_books(bg, px, w * 0.12, h * 0.895, u * 1.0)
     deco_mushrooms(px, w * 0.30, h * 0.895, u * 1.0)
     deco_pumpkin(px, w * 0.67, h * 0.895, u * 1.0)
-    deco_cat(px, w * 0.88, h * 0.90, u * 1.0)
+    deco_crystal(bg, px, w * 0.88, h * 0.90, u * 1.0)
 
 
 def add_shadow(img, cx, cy, rx, ry, alpha=90):
@@ -371,77 +355,46 @@ def volume(img, pts, hi=70, lo=80, light=(-0.45, -0.55)):
 
 # ------------------------------------------------------------------ slime
 def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
-    """Slime bayi-penyihir: tubuh bulat lonjong berlendir, mata besar berkilau, pipi merona, topi kecil miring."""
-    Wb = 268 * u * (1 + q)
-    Hb = 205 * u * (1 - q * 0.9)
-    cyb = gy - Hb * 0.5
-    pts = []
-    for k in range(84):
-        a = k / 84 * 2 * math.pi
-        ca, sa = math.cos(a), math.sin(a)
-        x = cx + Wb / 2 * math.copysign(abs(ca) ** (2 / 2.5), ca)
-        if sa < 0:
-            y = cyb - Hb * 0.5 * (abs(sa) ** 0.9)
-        else:  # dasar rata dengan tepi lendir yang bergelombang
-            y = cyb + Hb * 0.5 * (abs(sa) ** (2 / 6)) + 5 * u * (abs(sa) ** 3) * math.sin(ca * 8 + 0.6)
-        pts.append((x, y))
-    d.polygon(pts, fill=SLIME_COL)
-    belly = mixc(SLIME_COL, (255, 255, 255), .30)
-    d.ellipse((cx - Wb * 0.30, cyb - Hb * 0.02, cx + Wb * 0.30, cyb + Hb * 0.44), fill=belly)
-    if img is not None:
-        volume(img, pts, hi=95, lo=95)
-    for bx_, by_, br in ((-.30, .22, .05), (.34, .12, .035), (.22, .34, .03)):  # gelembung di dalam lendir
-        d.ellipse((cx + bx_ * Wb - br * Wb, cyb + by_ * Hb - br * Wb, cx + bx_ * Wb + br * Wb, cyb + by_ * Hb + br * Wb),
-                  outline=mixc(SLIME_COL, (255, 255, 255), .75), width=max(2, int(4 * u)))
-    d.line(pts + [pts[0]], fill=INK, width=max(3, int(8 * u)), joint="curve")
-    d.ellipse((cx - Wb * 0.36, cyb - Hb * 0.40, cx - Wb * 0.18, cyb - Hb * 0.24), fill=(235, 255, 246))
-    d.ellipse((cx - Wb * 0.14, cyb - Hb * 0.42, cx - Wb * 0.09, cyb - Hb * 0.37), fill=(235, 255, 246))
-    top = cyb - Hb * 0.5
-    # topi penyihir kecil, miring & lemas (imut)
-    hb_y = top + 38 * u
-    hcx = cx - 14 * u
-    hw = Wb * 0.37
-    sway = math.sin(t * 2.4) * 7 * u
-    mid = (hcx + 6 * u, hb_y - 100 * u * (1 - q * .4))
-    tip = (hcx + 78 * u + sway, hb_y - 148 * u * (1 - q * .3))
-    hat = [(hcx - hw * 0.8, hb_y), (mid[0] - hw * 0.30, mid[1]), tip, (mid[0] + hw * 0.34, mid[1] + 12 * u), (hcx + hw * 0.8, hb_y)]
-    d.polygon(hat, fill=(124, 88, 204))
-    d.polygon([tip, (mid[0] + hw * 0.34, mid[1] + 12 * u), (hcx + hw * 0.8, hb_y), (hcx + hw * 0.05, hb_y)], fill=(96, 66, 172))
-    d.line(hat, fill=INK, width=max(3, int(7 * u)), joint="curve")
-    d.polygon([(hcx - hw * 0.8, hb_y), (hcx + hw * 0.8, hb_y), (hcx + hw * 0.72, hb_y - 26 * u), (hcx - hw * 0.72, hb_y - 26 * u)],
-              fill=hat_col)
-    d.line([(hcx - hw * 0.72, hb_y - 26 * u), (hcx + hw * 0.72, hb_y - 26 * u)], fill=INK, width=max(2, int(4 * u)))
-    star(d, hcx + 2 * u, hb_y - 74 * u, 19 * u, GOLD, 0.3)
-    d.ellipse((hcx - hw * 1.15, hb_y - 15 * u, hcx + hw * 1.15, hb_y + 21 * u), fill=(124, 88, 204), outline=INK,
-              width=max(3, int(7 * u)))
-    d.ellipse((tip[0] - 12 * u, tip[1] - 12 * u, tip[0] + 12 * u, tip[1] + 12 * u), fill=GOLD, outline=INK,
-              width=max(2, int(4 * u)))
-    # wajah bayi: mata besar berkilau di bawah, pipi merona, mulut mungil
-    ey = cyb + Hb * 0.08
-    for s_ in (-1, 1):
-        ex = cx + s_ * Wb * 0.19 + look * 9 * u
-        if (t % 3.3) < 0.12 or mood == "happy":
-            d.arc((ex - 24 * u, ey - 16 * u, ex + 24 * u, ey + 24 * u), 200, 340, fill=INK, width=max(3, int(6 * u)))
+    """Slime penyihir (desain kanvas 500x500 dari user): badan hijau, topi ungu + bintang, mata putih, senyum, pipi."""
+    sx, sy = u * (1 + q), u * (1 - q * 0.9)
+    FX = lambda x: cx + (x - 250) * sx
+    FY = lambda y: gy - (460 - y) * sy
+    lumut, ungu, kuning = (70, 220, 140), (60, 20, 90), (255, 230, 70)
+    # badan
+    d.ellipse((FX(120), FY(220), FX(380), FY(460)), fill=lumut)
+    # topi (ujung bergoyang halus)
+    sway = math.sin(t * 2.4) * 6 * u
+    d.polygon([(FX(250) + sway, FY(60)), (FX(130), FY(240)), (FX(370), FY(240))], fill=ungu)
+    # pita topi = warna hasil campuran
+    d.polygon([(FX(141), FY(222)), (FX(359), FY(222)), (FX(370), FY(240)), (FX(130), FY(240))], fill=hat_col)
+    d.ellipse((FX(110), FY(220), FX(390), FY(270)), fill=ungu)
+    # bintang di topi
+    star_pts = [(250, 110), (262, 140), (295, 140), (268, 160), (280, 190), (250, 170), (220, 190), (232, 160), (205, 140), (238, 140)]
+    d.polygon([(FX(x) + sway * 0.5, FY(y)) for x, y in star_pts], fill=kuning)
+    # mata
+    blink = (t % 3.3) < 0.12
+    for ex_ in (200, 300):
+        if blink or mood == "happy":
+            d.arc((FX(ex_ - 30), FY(300), FX(ex_ + 30), FY(345)), 200, 340, fill=(20, 20, 20), width=max(3, int(5 * u)))
         else:
-            rw = 25 * u * (1.12 if mood == "o" else 1)
-            rh = 31 * u * (1.12 if mood == "o" else 1)
-            d.ellipse((ex - rw, ey - rh, ex + rw, ey + rh), fill=INK)
-            d.ellipse((ex - rw * .05, ey - rh * .78, ex + rw * .70, ey - rh * .08), fill=(255, 255, 255))
-            d.ellipse((ex - rw * .62, ey + rh * .22, ex - rw * .22, ey + rh * .58), fill=(255, 255, 255))
-            star(d, ex + rw * .45, ey + rh * .38, rw * .22, (255, 255, 255), 0.0)
-        d.ellipse((ex - s_ * 34 * u - 21 * u, ey + 24 * u, ex - s_ * 34 * u + 21 * u, ey + 48 * u), fill=(255, 140, 165))
-    my, mx = ey + 30 * u, cx + look * 9 * u
+            r_ = 30 * (1.12 if mood == "o" else 1)
+            d.ellipse((FX(ex_ - r_), FY(320 - r_), FX(ex_ + r_), FY(320 + r_)), fill=(255, 255, 255))
+            lk = look * 7
+            d.ellipse((FX(ex_ - 10 + lk), FY(310), FX(ex_ + 10 + lk), FY(330)), fill=(20, 20, 20))
+    # mulut
     if mood in ("grin", "happy"):
-        d.pieslice((mx - 22 * u, my - 12 * u, mx + 22 * u, my + 30 * u), 0, 180, fill=INK)
-        d.pieslice((mx - 11 * u, my + 6 * u, mx + 11 * u, my + 30 * u), 0, 180, fill=(235, 90, 110))
+        d.pieslice((FX(185), FY(355), FX(315), FY(425)), 0, 180, fill=(20, 20, 20))
+        d.pieslice((FX(222), FY(392), FX(278), FY(425)), 0, 180, fill=(235, 90, 110))
     elif mood == "o":
-        d.ellipse((mx - 9 * u, my - 2 * u, mx + 9 * u, my + 18 * u), fill=INK)
+        d.ellipse((FX(238), FY(372), FX(262), FY(404)), fill=(20, 20, 20))
     elif mood == "focus":
-        d.line((mx - 12 * u, my + 4 * u, mx + 12 * u, my + 4 * u), fill=INK, width=max(3, int(5 * u)))
-    else:  # senyum kecil bentuk "w"
-        d.arc((mx - 19 * u, my - 8 * u, mx, my + 12 * u), 20, 170, fill=INK, width=max(3, int(5 * u)))
-        d.arc((mx, my - 8 * u, mx + 19 * u, my + 12 * u), 10, 160, fill=INK, width=max(3, int(5 * u)))
-    return cyb, top, Wb
+        d.line((FX(222), FY(385), FX(278), FY(385)), fill=(20, 20, 20), width=max(3, int(5 * u)))
+    else:
+        d.arc((FX(190), FY(360), FX(310), FY(420)), 0, 180, fill=(20, 20, 20), width=max(3, int(5 * u)))
+    # pipi
+    for bx0 in (130, 330):
+        d.ellipse((FX(bx0), FY(350), FX(bx0 + 40), FY(390)), fill=(255, 160, 180))
+    return FY(340), FY(220), 260 * sx
 
 
 def draw_wand(d, base, target, u, t, glow):
@@ -591,6 +544,9 @@ def draw_cauldron(d, img, jx, gy, u, liquid, level, stick, t, swirl):
         layer = layer.filter(ImageFilter.GaussianBlur(40 * u))
         img.paste(layer, (int(jx - S / 2), int(rim_y - S * .52)), layer)
         d = ImageDraw.Draw(img)
+    # alas batu
+    for dx, wd in ((-70, 120), (60, 140), (0, 90)):
+        d.ellipse((jx + dx * u - wd * u, gy - 14 * u, jx + dx * u + wd * u, gy + 22 * u), fill=(112, 104, 122), outline=INK, width=max(3, int(5 * u)))
     # kaki
     for dx in (-100, 100):
         d.rounded_rectangle((jx + dx * u - 20 * u, gy - 55 * u, jx + dx * u + 20 * u, gy), radius=int(10 * u), fill=iron,
@@ -614,9 +570,17 @@ def draw_cauldron(d, img, jx, gy, u, liquid, level, stick, t, swirl):
     hl = [(jx - 0.7 * ((1 - sq) ** 2 * 140 + 2 * sq * (1 - sq) * 215 + sq ** 2 * 100) * u, y0 + 40 * u + sq * 150 * u)
           for sq in (0.0, 0.25, 0.5, 0.75, 1.0)]
     d.line(hl, fill=iron_hi, width=max(4, int(12 * u)), joint="curve")
-    for rx_, ry_ in ((-95, -140), (0, -118), (95, -140)):  # paku keling
-        d.ellipse((jx + rx_ * u - 7 * u, gy + ry_ * u - 7 * u, jx + rx_ * u + 7 * u, gy + ry_ * u + 7 * u), fill=iron_hi,
-                  outline=INK, width=max(2, int(3 * u)))
+    # bulan sabit + bintang di badan kuali
+    S2 = int(120 * u)
+    mn = Image.new("RGBA", (S2, S2), (0, 0, 0, 0))
+    md = ImageDraw.Draw(mn)
+    md.ellipse((S2 * .08, S2 * .08, S2 * .92, S2 * .92), fill=(255, 220, 90, 255))
+    md.ellipse((S2 * .30, S2 * .02, S2 * 1.0, S2 * .86), fill=(0, 0, 0, 0))
+    img.paste(mn, (int(jx - 78 * u), int(gy - 195 * u)), mn)
+    d = ImageDraw.Draw(img)
+    star(d, jx + 52 * u, gy - 150 * u, 20 * u, (255, 160, 50), 0.2)
+    star(d, jx + 18 * u, gy - 92 * u, 13 * u, (255, 160, 50), 0.5)
+    star(d, jx - 92 * u, gy - 100 * u, 11 * u, (255, 160, 50), 0.1)
     # bibir + mulut
     d.ellipse((jx - 150 * u, rim_y - 36 * u, jx + 150 * u, rim_y + 36 * u), fill=(86, 88, 116), outline=INK, width=max(4, int(8 * u)))
     d.ellipse((jx - rxo, rim_y - ryo, jx + rxo, rim_y + ryo), fill=(26, 22, 38), outline=INK, width=max(3, int(5 * u)))
