@@ -354,47 +354,81 @@ def volume(img, pts, hi=70, lo=80, light=(-0.45, -0.55)):
 
 
 # ------------------------------------------------------------------ slime
-def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
-    """Slime penyihir (desain kanvas 500x500 dari user): badan hijau, topi ungu + bintang, mata putih, senyum, pipi."""
-    sx, sy = u * (1 + q), u * (1 - q * 0.9)
-    FX = lambda x: cx + (x - 250) * sx
-    FY = lambda y: gy - (460 - y) * sy
-    lumut, ungu, kuning = (70, 220, 140), (60, 20, 90), (255, 230, 70)
-    # badan
-    d.ellipse((FX(120), FY(220), FX(380), FY(460)), fill=lumut)
-    # topi (ujung bergoyang halus)
-    sway = math.sin(t * 2.4) * 6 * u
-    d.polygon([(FX(250) + sway, FY(60)), (FX(130), FY(240)), (FX(370), FY(240))], fill=ungu)
-    # pita topi = warna hasil campuran
-    d.polygon([(FX(141), FY(222)), (FX(359), FY(222)), (FX(370), FY(240)), (FX(130), FY(240))], fill=hat_col)
-    d.ellipse((FX(110), FY(220), FX(390), FY(270)), fill=ungu)
-    # bintang di topi
-    star_pts = [(250, 110), (262, 140), (295, 140), (268, 160), (280, 190), (250, 170), (220, 190), (232, 160), (205, 140), (238, 140)]
-    d.polygon([(FX(x) + sway * 0.5, FY(y)) for x, y in star_pts], fill=kuning)
-    # mata
-    blink = (t % 3.3) < 0.12
-    for ex_ in (200, 300):
-        if blink or mood == "happy":
-            d.arc((FX(ex_ - 30), FY(300), FX(ex_ + 30), FY(345)), 200, 340, fill=(20, 20, 20), width=max(3, int(5 * u)))
+def _dome(cx, gy, W, H, n=90):
+    """Bentuk slime kubah: puncak membulat, dasar hampir rata dengan sudut membulat."""
+    pts = []
+    for k in range(n):
+        a = k / n * 2 * math.pi
+        ca, sa = math.cos(a), math.sin(a)
+        x = cx + W / 2 * math.copysign(abs(ca) ** (2 / 2.8), ca)
+        if sa < 0:
+            y = gy - 0.12 * H - 0.88 * H * (abs(sa) ** 0.85)
         else:
-            r_ = 30 * (1.12 if mood == "o" else 1)
-            d.ellipse((FX(ex_ - r_), FY(320 - r_), FX(ex_ + r_), FY(320 + r_)), fill=(255, 255, 255))
-            lk = look * 7
-            d.ellipse((FX(ex_ - 10 + lk), FY(310), FX(ex_ + 10 + lk), FY(330)), fill=(20, 20, 20))
-    # mulut
+            y = gy - 0.12 * H + 0.12 * H * (abs(sa) ** 0.4)
+        pts.append((x, y))
+    return pts
+
+
+def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
+    """Slime kubah dua-warna (tepi terang + isi), mata oval besar berkilau, mulut kecil & tangan tetesan (acuan gambar user)."""
+    W = 290 * u * (1 + q)
+    H = 235 * u * (1 - q * 0.9)
+    out_c = mixc(SLIME_COL, (255, 255, 255), .45)
+    in_c = (60, 208, 136)
+    eye_c = (30, 150, 100)
+    # tangan: gumpalan di sisi badan + tetesan kecil di luarnya (digambar di belakang badan)
+    hy = gy - 0.40 * H
+    for sg in (-1, 1):
+        hx = cx + sg * W * 0.49
+        d.ellipse((hx - 0.085 * W, hy - 0.085 * W, hx + 0.085 * W, hy + 0.085 * W), fill=out_c)
+        dx_, dy_ = hx + sg * 0.12 * W, hy - 0.16 * W + math.sin(t * 3 + sg) * 3 * u
+        d.ellipse((dx_ - 0.035 * W, dy_ - 0.035 * W, dx_ + 0.035 * W, dy_ + 0.035 * W), fill=out_c)
+    d.polygon(_dome(cx, gy, W, H), fill=out_c)
+    d.polygon(_dome(cx, gy - 0.035 * H, W * 0.88, H * 0.86), fill=in_c)
+    # kilau (gaya acuan): lingkaran besar + lonjong kecil di kiri
+    d.ellipse((cx - 0.40 * W, gy - 0.60 * H, cx - 0.30 * W, gy - 0.60 * H + 0.10 * W), fill=(255, 255, 255))
+    d.ellipse((cx - 0.30 * W, gy - 0.48 * H, cx - 0.26 * W, gy - 0.48 * H + 0.07 * W), fill=(255, 255, 255))
+    # topi penyihir: kerucut ungu + pita warna hasil + bintang + bola emas, ujung sedikit menekuk
+    hb = gy - 0.83 * H
+    hw = W * 0.31
+    sway = math.sin(t * 2.4) * 6 * u
+    hcx = cx - 4 * u
+    mid = (hcx + 0.02 * W, hb - 0.30 * H)
+    tip = (hcx + 0.11 * W + sway, hb - 0.55 * H)
+    ungu = (60, 20, 90)
+    hat = [(hcx - hw, hb), (mid[0] - hw * 0.34, mid[1]), tip, (mid[0] + hw * 0.36, mid[1] + 0.05 * H), (hcx + hw, hb)]
+    d.polygon(hat, fill=ungu)
+    d.polygon([(hcx - hw, hb), (hcx + hw, hb), (hcx + hw * 0.92, hb - 0.08 * H), (hcx - hw * 0.92, hb - 0.08 * H)], fill=hat_col)
+    star(d, mid[0] + 2 * u, hb - 0.21 * H, 0.10 * H, (255, 230, 70), 0.3)
+    d.ellipse((hcx - hw * 1.3, hb - 0.05 * H, hcx + hw * 1.3, hb + 0.08 * H), fill=ungu)
+    d.ellipse((tip[0] - 0.045 * H, tip[1] - 0.045 * H, tip[0] + 0.045 * H, tip[1] + 0.045 * H), fill=GOLD)
+    # mata oval gelap besar dengan kilau putih
+    ey = gy - 0.42 * H
+    blink = (t % 3.3) < 0.12
+    for sg in (-1, 1):
+        ex = cx + sg * 0.17 * W + look * 7 * u
+        rw, rh = 0.062 * W, 0.105 * H * 1.35
+        if blink or mood == "happy":
+            d.arc((ex - rw * 1.1, ey - rh * .35, ex + rw * 1.1, ey + rh * .55), 200, 340, fill=eye_c, width=max(3, int(6 * u)))
+        else:
+            k_ = 1.1 if mood == "o" else 1.0
+            d.ellipse((ex - rw * k_, ey - rh * k_, ex + rw * k_, ey + rh * k_), fill=eye_c)
+            d.ellipse((ex - rw * .45, ey - rh * .78, ex + rw * .55, ey - rh * .78 + rw * 1.0), fill=(255, 255, 255))
+    # pipi halus
+    for sg in (-1, 1):
+        bx = cx + sg * 0.30 * W
+        d.ellipse((bx - 0.05 * W, ey + 0.20 * H, bx + 0.05 * W, ey + 0.20 * H + 0.07 * W), fill=(255, 150, 175))
+    # mulut kecil koral (dari gambar bermata hitam)
+    my, mc = ey + 0.22 * H, (226, 100, 112)
     if mood in ("grin", "happy"):
-        d.pieslice((FX(185), FY(355), FX(315), FY(425)), 0, 180, fill=(20, 20, 20))
-        d.pieslice((FX(222), FY(392), FX(278), FY(425)), 0, 180, fill=(235, 90, 110))
+        d.pieslice((cx - 0.075 * W, my - 0.05 * H, cx + 0.075 * W, my + 0.12 * H * 1.3), 0, 180, fill=mc)
     elif mood == "o":
-        d.ellipse((FX(238), FY(372), FX(262), FY(404)), fill=(20, 20, 20))
+        d.ellipse((cx - 0.03 * W, my - 0.02 * H, cx + 0.03 * W, my + 0.10 * H), fill=mc)
     elif mood == "focus":
-        d.line((FX(222), FY(385), FX(278), FY(385)), fill=(20, 20, 20), width=max(3, int(5 * u)))
+        d.rounded_rectangle((cx - 0.035 * W, my, cx + 0.035 * W, my + 0.035 * H), radius=int(4 * u), fill=mc)
     else:
-        d.arc((FX(190), FY(360), FX(310), FY(420)), 0, 180, fill=(20, 20, 20), width=max(3, int(5 * u)))
-    # pipi
-    for bx0 in (130, 330):
-        d.ellipse((FX(bx0), FY(350), FX(bx0 + 40), FY(390)), fill=(255, 160, 180))
-    return FY(340), FY(220), 260 * sx
+        d.pieslice((cx - 0.055 * W, my - 0.035 * H, cx + 0.055 * W, my + 0.075 * H * 1.3), 0, 180, fill=mc)
+    return gy - 0.5 * H, gy - H, W * 1.16
 
 
 def draw_wand(d, base, target, u, t, glow):
@@ -404,8 +438,7 @@ def draw_wand(d, base, target, u, t, glow):
     d.line([base, tip], fill=INK, width=max(4, int(14 * u)))
     d.line([base, tip], fill=(150, 110, 70), width=max(2, int(8 * u)))
     r = 16 * u
-    d.ellipse((base[0] - r * 1.3, base[1] - r * 1.3, base[0] + r * 1.3, base[1] + r * 1.3), fill=SLIME_COL, outline=INK,
-              width=max(3, int(6 * u)))
+    d.ellipse((base[0] - r * 1.1, base[1] - r * 1.1, base[0] + r * 1.1, base[1] + r * 1.1), fill=mixc(SLIME_COL, (255, 255, 255), .45))
     star(d, tip[0], tip[1], (26 + 12 * glow * (0.6 + 0.4 * math.sin(t * 12))) * u, GOLD, t * 2)
     d.ellipse((tip[0] - 8 * u, tip[1] - 8 * u, tip[0] + 8 * u, tip[1] + 8 * u), fill=(255, 255, 255))
     return tip
