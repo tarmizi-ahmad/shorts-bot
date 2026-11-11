@@ -1067,7 +1067,7 @@ def frame(t, c, segs, total, bg, w, h):
             d.ellipse((cx_ - R, row_y - R + 6 * u, cx_ + R, row_y + R + 6 * u), fill=INK)
             d.ellipse((cx_ - R, row_y - R, cx_ + R, row_y + R), fill=(255, 255, 255))
             fn(d, cx_, row_y, 62 * u * pulse * ap * .85, colr)
-            stext(d, (cx_, row_y + 118 * u), lab, 38 * u * clamp(ap, 0, 1), fill=INK)
+            stext(d, (cx_, row_y + 118 * u), lab, 38 * u * clamp(ap, 0, 1), fill=(255, 255, 255) if dark_bg else INK, stroke=(6 * u if dark_bg else 0))
     if kind == "ing":
         cap = f"Summon the {key} potion!" if lt < 1.9 else f"Add {c['paint'][key]}% {key} paint"
     else:
