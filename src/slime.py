@@ -126,8 +126,27 @@ def draw_bubble(d, cx, cy, r, fill):
 HORIZON = 0.60  # garis pertemuan dinding & lantai (fraksi tinggi)
 
 
-def make_bg(c, w, h, gyf=GYF):
-    """Ruang pseudo-3D: dinding di atas, lantai papan kayu berperspektif (titik hilang di tengah)."""
+def image_bg(path, w, h):
+    """Latar dari gambar (mis. hasil generator AI): dipotong 'cover' ke w x h + scrim gelap tipis di atas/bawah agar teks terbaca."""
+    im = Image.open(path).convert("RGB")
+    k = max(w / im.width, h / im.height)
+    im = im.resize((max(w, int(im.width * k + .5)), max(h, int(im.height * k + .5))), Image.LANCZOS)
+    x0, y0 = (im.width - w) // 2, (im.height - h) // 2
+    bg = im.crop((x0, y0, x0 + w, y0 + h))
+    sc = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sc)
+    for y in range(int(h * 0.26)):
+        sd.line((0, y, w, y), fill=(10, 4, 30, int(150 * (1 - y / (h * 0.26)) ** 1.4)))
+    for y in range(int(h * 0.80), h):
+        sd.line((0, y, w, y), fill=(10, 4, 30, int(165 * ((y - h * 0.80) / (h * 0.20)) ** 1.2)))
+    bg.paste(sc, (0, 0), sc)
+    return bg
+
+
+def make_bg(c, w, h, gyf=GYF, bg_image=None):
+    """Ruang pseudo-3D: dinding di atas, lantai papan kayu berperspektif (titik hilang di tengah). Atau gambar latar sendiri."""
+    if bg_image:
+        return image_bg(bg_image, w, h)
     u = w / 1080
     yh = int(h * HORIZON)
     wall_t, wall_b = mixc((255, 244, 226), c["rgb"], .10), mixc((250, 226, 196), c["rgb"], .20)
@@ -354,63 +373,126 @@ def volume(img, pts, hi=70, lo=80, light=(-0.45, -0.55)):
 
 
 # ------------------------------------------------------------------ slime
-def _dome(cx, gy, W, H, n=90):
-    """Bentuk slime kubah: puncak membulat, dasar hampir rata dengan sudut membulat."""
+def _ghost(cx, gy, W, H, t, n=100):
+    """Siluet slime-hantu: kepala kubah, badan melebar, rok bawah bergelombang."""
     pts = []
-    for k in range(n):
-        a = k / n * 2 * math.pi
+    for k in range(n // 2 + 1):  # busur atas, kiri -> kanan
+        a = math.pi + k / (n // 2) * math.pi
         ca, sa = math.cos(a), math.sin(a)
-        x = cx + W / 2 * math.copysign(abs(ca) ** (2 / 2.8), ca)
-        if sa < 0:
-            y = gy - 0.12 * H - 0.88 * H * (abs(sa) ** 0.85)
-        else:
-            y = gy - 0.12 * H + 0.12 * H * (abs(sa) ** 0.4)
+        x = cx + W * 0.46 * math.copysign(abs(ca) ** (2 / 2.6), ca)
+        y = gy - 0.16 * H - 0.84 * H * (abs(sa) ** 0.85)
+        pts.append((x, y))
+    for k in range(n // 2 + 1):  # rok, kanan -> kiri
+        p = k / (n // 2)
+        x = cx + W * 0.5 * (1 - 2 * p) * (1 + 0.04 * math.sin(p * math.pi))
+        edge = math.sin(p * math.pi) ** 0.35
+        y = gy - 0.10 * H + 0.10 * H * edge + 0.05 * H * math.sin(p * 6 * math.pi + t * 2.2) * edge - 0.06 * H
         pts.append((x, y))
     return pts
 
 
+def glow_spot(img, x, y, r, col, alpha=120):
+    """Cahaya lembut (gaussian) ditempel di atas gambar."""
+    S = int(r * 4)
+    if S < 8:
+        return
+    lay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(lay).ellipse((S * .25, S * .25, S * .75, S * .75), fill=tuple(col) + (alpha,))
+    lay = lay.filter(ImageFilter.GaussianBlur(r * 0.55))
+    img.paste(lay, (int(x - S / 2), int(y - S / 2)), lay)
+
+
 def hand_pos(cx, gy, u, q, side, t):
-    """Posisi tangan yang melayang (tetesan di luar badan); tongkat sihir dipegang di sini."""
+    """Posisi tangan yang melayang; tongkat sihir dipegang di sini."""
     W = 290 * u * (1 + q)
     H = 235 * u * (1 - q * 0.9)
-    return (cx + side * W * 0.61, gy - 0.40 * H - 0.16 * W + math.sin(t * 3 + side) * 3 * u)
+    return (cx + side * W * 0.62, gy - 0.46 * H - 0.18 * W + math.sin(t * 3 + side) * 3 * u)
 
 
 def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
-    """Slime kubah dua-warna (tepi terang + isi), mata oval besar berkilau, mulut kecil & tangan tetesan (acuan gambar user)."""
+    """Slime-hantu penyihir tembus pandang: kilau bintang & gelembung di dalam, glow, lengan memegang tongkat, topi ungu."""
     W = 290 * u * (1 + q)
     H = 235 * u * (1 - q * 0.9)
-    out_c = mixc(SLIME_COL, (255, 255, 255), .45)
-    in_c = (60, 208, 136)
-    eye_c = (30, 150, 100)
-    # tangan: gumpalan di sisi badan + tetesan kecil di luarnya (digambar di belakang badan)
-    hy = gy - 0.40 * H
-    for sg in (-1, 1):
-        hx = cx + sg * W * 0.49
-        d.ellipse((hx - 0.085 * W, hy - 0.085 * W, hx + 0.085 * W, hy + 0.085 * W), fill=out_c)
-        dx_, dy_ = hx + sg * 0.12 * W, hy - 0.16 * W + math.sin(t * 3 + sg) * 3 * u
-        d.ellipse((dx_ - 0.046 * W, dy_ - 0.046 * W, dx_ + 0.046 * W, dy_ + 0.046 * W), fill=out_c)
-    d.polygon(_dome(cx, gy, W, H), fill=out_c)
-    d.polygon(_dome(cx, gy - 0.035 * H, W * 0.88, H * 0.86), fill=in_c)
-    # kilau (gaya acuan): lingkaran besar + lonjong kecil di kiri
-    d.ellipse((cx - 0.40 * W, gy - 0.60 * H, cx - 0.30 * W, gy - 0.60 * H + 0.10 * W), fill=(255, 255, 255))
-    d.ellipse((cx - 0.30 * W, gy - 0.48 * H, cx - 0.26 * W, gy - 0.48 * H + 0.07 * W), fill=(255, 255, 255))
-    # topi penyihir: kerucut ungu + pita warna hasil + bintang + bola emas, ujung sedikit menekuk
+    side = 1 if look >= 0 else -1
+    top_c, bot_c, rim_c = (126, 246, 214), (36, 186, 150), (214, 255, 240)
+    hp = hand_pos(cx, gy, u, q, side, t)
+    sh = (cx + side * W * 0.40, gy - 0.50 * H)          # bahu sisi tongkat
+    if img is not None:
+        glow_spot(img, cx, gy - 0.45 * H, W * 0.62, (110, 255, 220), 105)
+        # cincin sihir di lantai
+        lay = Image.new("RGBA", (int(W * 2.6), int(W * 0.9)), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(lay)
+        for i, col in enumerate(((255, 120, 220, 170), (120, 230, 255, 170), (255, 230, 120, 150))):
+            pad = (8 + i * 12) * u
+            ld.ellipse((W * 0.2 + pad * 2, W * 0.1 + pad, W * 2.4 - pad * 2, W * 0.8 - pad), outline=col, width=max(2, int(4 * u)))
+        lay = lay.filter(ImageFilter.GaussianBlur(1.2 * u))
+        img.paste(lay, (int(cx - W * 1.3), int(gy - W * 0.45 + 6 * u)), lay)
+        d = ImageDraw.Draw(img)
+    # lengan sisi tongkat (tebal, ujung membulat) + tangan melayang
+    aw = 0.075 * W
+    arm = [sh, ((sh[0] + hp[0]) / 2 + side * 0.03 * W, (sh[1] + hp[1]) / 2 + 0.02 * W), hp]
+    d.line(arm, fill=rim_c, width=int(aw * 2), joint="curve")
+    d.ellipse((sh[0] - aw, sh[1] - aw, sh[0] + aw, sh[1] + aw), fill=rim_c)
+    d.ellipse((hp[0] - aw * 1.05, hp[1] - aw * 1.05, hp[0] + aw * 1.05, hp[1] + aw * 1.05), fill=rim_c)
+    # tangan sisi lain: gumpalan + tetesan
+    hx, hy = cx - side * W * 0.50, gy - 0.40 * H
+    d.ellipse((hx - 0.085 * W, hy - 0.085 * W, hx + 0.085 * W, hy + 0.085 * W), fill=rim_c)
+    dx_, dy_ = hx - side * 0.11 * W, hy - 0.14 * W + math.sin(t * 3) * 3 * u
+    d.ellipse((dx_ - 0.046 * W, dy_ - 0.046 * W, dx_ + 0.046 * W, dy_ + 0.046 * W), fill=rim_c)
+    # badan: gradasi vertikal dipotong siluet hantu
+    pts = _ghost(cx, gy, W, H, t)
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, y0, x1, y1 = int(min(xs)) - 4, int(min(ys)) - 4, int(max(xs)) + 4, int(max(ys)) + 4
+    bw, bh = x1 - x0, y1 - y0
+    grad = Image.new("RGB", (bw, bh))
+    gd = ImageDraw.Draw(grad)
+    for yy in range(bh):
+        gd.line((0, yy, bw, yy), fill=mixc(top_c, bot_c, (yy / bh) ** 0.9))
+    gd.ellipse((bw * .18, bh * .38, bw * .82, bh * 1.05), fill=mixc(top_c, bot_c, .40))   # perut lebih terang
+    gd = ImageDraw.Draw(grad)
+    rnd = random.Random(11)
+    for i in range(26):  # kilau bintang di dalam badan
+        px_, py_ = bw * (.14 + .72 * rnd.random()), bh * (.28 + .66 * rnd.random())
+        tw = 0.5 + 0.5 * math.sin(t * 3.2 + i * 1.7)
+        star(gd, px_, py_, (3 + 5 * tw) * u * 1.2, (235, 255, 250), i)
+    for bxr, byr, br in ((.26, .70, .05), (.70, .76, .045), (.60, .50, .03)):  # gelembung
+        gd.ellipse((bw * bxr - br * bw, bh * byr - br * bw, bw * bxr + br * bw, bh * byr + br * bw),
+                   outline=(225, 255, 248), width=max(2, int(3 * u)))
+        gd.ellipse((bw * bxr - br * bw * .5, bh * byr - br * bw * .6, bw * bxr - br * bw * .1, bh * byr - br * bw * .2),
+                   fill=(255, 255, 255))
+    mask = Image.new("L", (bw, bh), 0)
+    ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in pts], fill=255)
+    if img is not None:
+        img.paste(grad, (x0, y0), mask)
+        d = ImageDraw.Draw(img)
+    else:
+        d.polygon(pts, fill=mixc(top_c, bot_c, .5))
+    d.line(pts + [pts[0]], fill=rim_c, width=max(3, int(5 * u)), joint="curve")   # tepi terang
+    # kilau besar di kiri
+    d.ellipse((cx - 0.34 * W, gy - 0.60 * H, cx - 0.25 * W, gy - 0.60 * H + 0.09 * W), fill=(255, 255, 255))
+    d.ellipse((cx - 0.25 * W, gy - 0.48 * H, cx - 0.215 * W, gy - 0.48 * H + 0.06 * W), fill=(255, 255, 255))
+    # topi penyihir ungu + pita warna hasil + gesper emas + bintang
     hb = gy - 0.93 * H
     hw = W * 0.40
     sway = math.sin(t * 2.4) * 6 * u
     hcx = cx - 4 * u
     mid = (hcx + 0.02 * W, hb - 0.40 * H)
     tip = (hcx + 0.14 * W + sway, hb - 0.74 * H)
-    ungu = (60, 20, 90)
+    ungu = (96, 52, 160)
     hat = [(hcx - hw, hb), (mid[0] - hw * 0.34, mid[1]), tip, (mid[0] + hw * 0.36, mid[1] + 0.05 * H), (hcx + hw, hb)]
     d.polygon(hat, fill=ungu)
+    d.polygon([tip, (mid[0] + hw * 0.36, mid[1] + 0.05 * H), (hcx + hw, hb), (hcx + hw * 0.1, hb)], fill=(76, 38, 134))
     d.polygon([(hcx - hw, hb), (hcx + hw, hb), (hcx + hw * 0.92, hb - 0.08 * H), (hcx - hw * 0.92, hb - 0.08 * H)], fill=hat_col)
-    star(d, mid[0] + 2 * u, hb - 0.27 * H, 0.13 * H, (255, 230, 70), 0.3)
+    for sx_, sy_, sr in ((-0.35, -0.20, 0.035), (0.30, -0.33, 0.03), (-0.1, -0.42, 0.025)):
+        star(d, mid[0] + sx_ * hw * 2, hb + sy_ * H, sr * H * 2, (255, 230, 120), 0.3)
+    star(d, mid[0] + 2 * u, hb - 0.27 * H, 0.12 * H, (255, 230, 70), 0.3)
     d.ellipse((hcx - hw * 1.3, hb - 0.05 * H, hcx + hw * 1.3, hb + 0.08 * H), fill=ungu)
+    d.rounded_rectangle((hcx - 0.045 * W, hb - 0.095 * H, hcx + 0.045 * W, hb - 0.005 * H), radius=int(5 * u), outline=GOLD,
+                        width=max(3, int(6 * u)))
     d.ellipse((tip[0] - 0.045 * H, tip[1] - 0.045 * H, tip[0] + 0.045 * H, tip[1] + 0.045 * H), fill=GOLD)
-    # mata oval gelap besar dengan kilau putih
+    # wajah: mata oval gelap + kilau, pipi, mulut
     ey = gy - 0.42 * H
+    eye_c = (24, 70, 80)
     blink = (t % 3.3) < 0.12
     for sg in (-1, 1):
         ex = cx + sg * 0.17 * W + look * 7 * u
@@ -421,14 +503,13 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
             k_ = 1.1 if mood == "o" else 1.0
             d.ellipse((ex - rw * k_, ey - rh * k_, ex + rw * k_, ey + rh * k_), fill=eye_c)
             d.ellipse((ex - rw * .45, ey - rh * .78, ex + rw * .55, ey - rh * .78 + rw * 1.0), fill=(255, 255, 255))
-    # pipi halus
-    for sg in (-1, 1):
+            d.ellipse((ex + rw * .1, ey + rh * .2, ex + rw * .45, ey + rh * .2 + rw * .35), fill=(255, 255, 255))
         bx = cx + sg * 0.30 * W
-        d.ellipse((bx - 0.05 * W, ey + 0.20 * H, bx + 0.05 * W, ey + 0.20 * H + 0.07 * W), fill=(255, 150, 175))
-    # mulut kecil koral (dari gambar bermata hitam)
+        d.ellipse((bx - 0.05 * W, ey + 0.20 * H, bx + 0.05 * W, ey + 0.20 * H + 0.07 * W), fill=(255, 160, 185))
     my, mc = ey + 0.22 * H, (226, 100, 112)
     if mood in ("grin", "happy"):
-        d.pieslice((cx - 0.075 * W, my - 0.05 * H, cx + 0.075 * W, my + 0.12 * H * 1.3), 0, 180, fill=mc)
+        d.pieslice((cx - 0.085 * W, my - 0.05 * H, cx + 0.085 * W, my + 0.12 * H * 1.4), 0, 180, fill=(40, 40, 70))
+        d.pieslice((cx - 0.05 * W, my + 0.03 * H, cx + 0.05 * W, my + 0.12 * H * 1.4), 0, 180, fill=mc)
     elif mood == "o":
         d.ellipse((cx - 0.03 * W, my - 0.02 * H, cx + 0.03 * W, my + 0.10 * H), fill=mc)
     elif mood == "focus":
@@ -444,8 +525,6 @@ def draw_wand(d, base, target, u, t, glow):
     tip = (base[0] + math.cos(ang) * L, base[1] + math.sin(ang) * L)
     d.line([base, tip], fill=INK, width=max(4, int(14 * u)))
     d.line([base, tip], fill=(150, 110, 70), width=max(2, int(8 * u)))
-    r = 12 * u
-    d.ellipse((base[0] - r * 1.1, base[1] - r * 1.1, base[0] + r * 1.1, base[1] + r * 1.1), fill=mixc(SLIME_COL, (255, 255, 255), .45))
     star(d, tip[0], tip[1], (26 + 12 * glow * (0.6 + 0.4 * math.sin(t * 12))) * u, GOLD, t * 2)
     d.ellipse((tip[0] - 8 * u, tip[1] - 8 * u, tip[0] + 8 * u, tip[1] + 8 * u), fill=(255, 255, 255))
     return tip
@@ -874,7 +953,8 @@ def frame(t, c, segs, total, bg, w, h):
     title = f"How to Make {c['label'].upper()}" if kind != "cta" else "Did you like it?"
     ts = ease_out_back((t - 0.2) / 0.5)
     stext(d, (w / 2, h * 0.075), title, 70 * u * clamp(ts, 0, 1.1), stroke=7 * u)
-    stext(d, (w / 2, h * 0.118), "magic color mixing", 38 * u, fill=(120, 96, 110))
+    dark_bg = lum(bg.resize((1, 1), Image.BOX).getpixel((0, 0))) < 130
+    stext(d, (w / 2, h * 0.118), "magic color mixing", 38 * u, fill=(235, 225, 245) if dark_bg else (120, 96, 110), stroke=(5 * u if dark_bg else 0))
     items = []
     for s_ in segs:
         if s_[0] == "ing" and t >= s_[2] + 0.7:
@@ -894,7 +974,7 @@ def frame(t, c, segs, total, bg, w, h):
                 x += plus
     if kind in ("reveal", "cta"):
         a = ease_out_back(lt / 0.5) if kind == "reveal" else 1.0
-        stext(d, (w / 2, h * 0.265), f"= {c['label'].upper()}", 78 * u * clamp(a, 0, 1.15), fill=final if lum(final) < 215 else INK)
+        stext(d, (w / 2, h * 0.265), f"= {c['label'].upper()}", 78 * u * clamp(a, 0, 1.15), fill=final if lum(final) < 215 else INK, stroke=(8 * u if dark_bg else 0))
         if kind == "reveal":
             stext(d, (w / 2, h * 0.305), c["hex"], 40 * u, fill=(120, 96, 110))
 
@@ -927,6 +1007,8 @@ def frame(t, c, segs, total, bg, w, h):
     tip = None
     if sc > 0.3:
         tip = draw_wand(d, wand_base, target or (cx_s + 200 * u, gys - 400 * u), us * sc, t, glow)
+        glow_spot(img, tip[0], tip[1], (34 + 26 * glow) * u, (150, 240, 255), 110 + int(90 * glow))
+        d = ImageDraw.Draw(img)
     if tip and target and glow > 0.05 and kind in ("ing", "stir", "intro"):
         beam(d, tip, target, t, u, n=8)
     if kind == "intro" and t < 1.4:  # asap sihir saat muncul
@@ -1132,9 +1214,9 @@ def build_audio(c, segs, total, path):
 
 
 # ------------------------------------------------------------------ render
-def render(c, out_path, w=1080, h=1920, sound=True):
+def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None):
     segs, total = timeline(c)
-    bg = make_bg(c, w, h)
+    bg = make_bg(c, w, h, bg_image=bg_image)
     n = int(total * FPS)
     tmp = out_path + ".wav"
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
@@ -1158,10 +1240,10 @@ def render(c, out_path, w=1080, h=1920, sound=True):
     return total
 
 
-def sample_frames(c, outdir, times, w=540, h=960):
+def sample_frames(c, outdir, times, w=540, h=960, bg_image=None):
     os.makedirs(outdir, exist_ok=True)
     segs, total = timeline(c)
-    bg = make_bg(c, w, h)
+    bg = make_bg(c, w, h, bg_image=bg_image)
     for t in times:
         frame(t, c, segs, total, bg, w, h).save(os.path.join(outdir, f"s_{t:05.2f}.png"))
 
@@ -1169,4 +1251,5 @@ def sample_frames(c, outdir, times, w=540, h=960):
 if __name__ == "__main__":
     label, spoken, rgb = colormix.parse_color(sys.argv[1] if len(sys.argv) > 1 else "orange")
     comp = colormix.composition(label, spoken, rgb)
-    print("durasi", render(comp, sys.argv[2] if len(sys.argv) > 2 else "slime_sample.mp4"))
+    print("durasi", render(comp, sys.argv[2] if len(sys.argv) > 2 else "slime_sample.mp4",
+                            bg_image=sys.argv[3] if len(sys.argv) > 3 else os.environ.get("SLIME_BG")))
