@@ -369,6 +369,13 @@ def _dome(cx, gy, W, H, n=90):
     return pts
 
 
+def hand_pos(cx, gy, u, q, side, t):
+    """Posisi tangan yang melayang (tetesan di luar badan); tongkat sihir dipegang di sini."""
+    W = 290 * u * (1 + q)
+    H = 235 * u * (1 - q * 0.9)
+    return (cx + side * W * 0.61, gy - 0.40 * H - 0.16 * W + math.sin(t * 3 + side) * 3 * u)
+
+
 def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
     """Slime kubah dua-warna (tepi terang + isi), mata oval besar berkilau, mulut kecil & tangan tetesan (acuan gambar user)."""
     W = 290 * u * (1 + q)
@@ -382,24 +389,24 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
         hx = cx + sg * W * 0.49
         d.ellipse((hx - 0.085 * W, hy - 0.085 * W, hx + 0.085 * W, hy + 0.085 * W), fill=out_c)
         dx_, dy_ = hx + sg * 0.12 * W, hy - 0.16 * W + math.sin(t * 3 + sg) * 3 * u
-        d.ellipse((dx_ - 0.035 * W, dy_ - 0.035 * W, dx_ + 0.035 * W, dy_ + 0.035 * W), fill=out_c)
+        d.ellipse((dx_ - 0.046 * W, dy_ - 0.046 * W, dx_ + 0.046 * W, dy_ + 0.046 * W), fill=out_c)
     d.polygon(_dome(cx, gy, W, H), fill=out_c)
     d.polygon(_dome(cx, gy - 0.035 * H, W * 0.88, H * 0.86), fill=in_c)
     # kilau (gaya acuan): lingkaran besar + lonjong kecil di kiri
     d.ellipse((cx - 0.40 * W, gy - 0.60 * H, cx - 0.30 * W, gy - 0.60 * H + 0.10 * W), fill=(255, 255, 255))
     d.ellipse((cx - 0.30 * W, gy - 0.48 * H, cx - 0.26 * W, gy - 0.48 * H + 0.07 * W), fill=(255, 255, 255))
     # topi penyihir: kerucut ungu + pita warna hasil + bintang + bola emas, ujung sedikit menekuk
-    hb = gy - 0.83 * H
-    hw = W * 0.31
+    hb = gy - 0.93 * H
+    hw = W * 0.40
     sway = math.sin(t * 2.4) * 6 * u
     hcx = cx - 4 * u
-    mid = (hcx + 0.02 * W, hb - 0.30 * H)
-    tip = (hcx + 0.11 * W + sway, hb - 0.55 * H)
+    mid = (hcx + 0.02 * W, hb - 0.40 * H)
+    tip = (hcx + 0.14 * W + sway, hb - 0.74 * H)
     ungu = (60, 20, 90)
     hat = [(hcx - hw, hb), (mid[0] - hw * 0.34, mid[1]), tip, (mid[0] + hw * 0.36, mid[1] + 0.05 * H), (hcx + hw, hb)]
     d.polygon(hat, fill=ungu)
     d.polygon([(hcx - hw, hb), (hcx + hw, hb), (hcx + hw * 0.92, hb - 0.08 * H), (hcx - hw * 0.92, hb - 0.08 * H)], fill=hat_col)
-    star(d, mid[0] + 2 * u, hb - 0.21 * H, 0.10 * H, (255, 230, 70), 0.3)
+    star(d, mid[0] + 2 * u, hb - 0.27 * H, 0.13 * H, (255, 230, 70), 0.3)
     d.ellipse((hcx - hw * 1.3, hb - 0.05 * H, hcx + hw * 1.3, hb + 0.08 * H), fill=ungu)
     d.ellipse((tip[0] - 0.045 * H, tip[1] - 0.045 * H, tip[0] + 0.045 * H, tip[1] + 0.045 * H), fill=GOLD)
     # mata oval gelap besar dengan kilau putih
@@ -437,7 +444,7 @@ def draw_wand(d, base, target, u, t, glow):
     tip = (base[0] + math.cos(ang) * L, base[1] + math.sin(ang) * L)
     d.line([base, tip], fill=INK, width=max(4, int(14 * u)))
     d.line([base, tip], fill=(150, 110, 70), width=max(2, int(8 * u)))
-    r = 16 * u
+    r = 12 * u
     d.ellipse((base[0] - r * 1.1, base[1] - r * 1.1, base[0] + r * 1.1, base[1] + r * 1.1), fill=mixc(SLIME_COL, (255, 255, 255), .45))
     star(d, tip[0], tip[1], (26 + 12 * glow * (0.6 + 0.4 * math.sin(t * 12))) * u, GOLD, t * 2)
     d.ellipse((tip[0] - 8 * u, tip[1] - 8 * u, tip[0] + 8 * u, tip[1] + 8 * u), fill=(255, 255, 255))
@@ -916,7 +923,7 @@ def frame(t, c, segs, total, bg, w, h):
     d = ImageDraw.Draw(img)
     cyb, top, Wb = slime_body(d, cx_s, gys, us * sc, q, mood, t, final, look=0.6 * side, img=img)
     d = ImageDraw.Draw(img)
-    wand_base = (cx_s + side * Wb * 0.42, gys - 215 * us * sc * 0.42)
+    wand_base = hand_pos(cx_s, gys, us * sc, q, side, t)
     tip = None
     if sc > 0.3:
         tip = draw_wand(d, wand_base, target or (cx_s + 200 * u, gys - 400 * u), us * sc, t, glow)
