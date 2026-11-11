@@ -123,25 +123,89 @@ def draw_bubble(d, cx, cy, r, fill):
         d.ellipse((cx + k * r * .42 - r * .1, cy - r * .3, cx + k * r * .42 + r * .1, cy - r * .1), fill=(255, 255, 255))
 
 
+HORIZON = 0.60  # garis pertemuan dinding & lantai (fraksi tinggi)
+
+
 def make_bg(c, w, h, gyf=GYF):
-    top, bot = mixc((255, 247, 230), c["rgb"], .12), mixc((255, 236, 205), c["rgb"], .22)
+    """Ruang pseudo-3D: dinding di atas, lantai papan kayu berperspektif (titik hilang di tengah)."""
+    u = w / 1080
+    yh = int(h * HORIZON)
+    wall_t, wall_b = mixc((255, 244, 226), c["rgb"], .10), mixc((250, 226, 196), c["rgb"], .20)
     bg = Image.new("RGB", (w, h))
     px = ImageDraw.Draw(bg)
-    for y in range(0, h, 4):
-        px.rectangle((0, y, w, y + 4), fill=mixc(top, bot, y / h))
-    u = w / 1080
-    gy = int(h * gyf)
-    px.rectangle((0, gy, w, h), fill=mixc((236, 218, 186), c["rgb"], .1))
-    px.line((0, gy, w, gy), fill=INK, width=int(6 * u))
+    for y in range(0, yh, 4):
+        px.rectangle((0, y, w, y + 4), fill=mixc(wall_t, wall_b, y / yh))
+    # panel dinding (wainscot) + garis papan lis
+    px.rectangle((0, yh - 150 * u, w, yh), fill=mixc((233, 208, 178), c["rgb"], .12))
+    px.line((0, yh - 150 * u, w, yh - 150 * u), fill=mixc(INK, (233, 208, 178), .55), width=max(2, int(4 * u)))
+    for k in range(1, 8):
+        xx = k * w / 8
+        px.line((xx, yh - 150 * u, xx, yh), fill=mixc((233, 208, 178), INK, .12), width=max(2, int(3 * u)))
+    # lantai kayu berperspektif
+    f1, f2 = mixc((238, 214, 172), c["rgb"], .08), mixc((226, 198, 152), c["rgb"], .08)
+    vp = (w / 2, yh - 60 * u)
+    px.rectangle((0, yh, w, h), fill=f1)
+    n = 16
+    for i in range(-n, n):
+        xa, xb = w / 2 + i * w * 0.2, w / 2 + (i + 1) * w * 0.2
+        if i % 2 == 0:
+            px.polygon([(w / 2 + (xa - w / 2) * 0.02, yh), (w / 2 + (xb - w / 2) * 0.02, yh), (xb, h), (xa, h)], fill=f2)
+    for i in range(-n, n + 1):
+        xb = w / 2 + i * w * 0.2
+        px.line((w / 2 + (xb - w / 2) * 0.02, yh, xb, h), fill=mixc(f2, INK, .28), width=max(2, int(3 * u)))
+    for k in range(1, 14):
+        yy = yh + (h - yh) * (k / 14) ** 1.7
+        px.line((0, yy, w, yy), fill=mixc(f2, INK, .14), width=max(2, int(2 * u)))
+    px.line((0, yh, w, yh), fill=INK, width=max(3, int(6 * u)))
+    # vinyet halus
+    vg = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(vg).rectangle((0, 0, w, h), fill=(40, 20, 60, 70))
+    ImageDraw.Draw(vg).ellipse((-w * .15, -h * .1, w * 1.15, h * 1.05), fill=(0, 0, 0, 0))
+    vg = vg.filter(ImageFilter.GaussianBlur(120 * u))
+    bg.paste(vg, (0, 0), vg)
     rnd = random.Random(7)
-    for _ in range(26):
-        x, y, r = rnd.randint(0, w), rnd.randint(int(h * .27), gy - 40), rnd.randint(int(6 * u), int(22 * u))
-        px.ellipse((x - r, y - r, x + r, y + r), fill=mixc(CONFETTI[rnd.randint(0, 5)], (255, 247, 230), .78))
+    px = ImageDraw.Draw(bg)
+    for _ in range(26):  # bintik sihir di dinding
+        x, y, r = rnd.randint(0, w), rnd.randint(int(h * .27), yh - 160), rnd.randint(int(6 * u), int(20 * u))
+        px.ellipse((x - r, y - r, x + r, y + r), fill=mixc(CONFETTI[rnd.randint(0, 5)], wall_b, .78))
     return bg
 
 
+def add_shadow(img, cx, cy, rx, ry, alpha=90):
+    """Bayangan kontak lembut di lantai."""
+    S = (int(rx * 2.6), int(ry * 4.0))
+    layer = Image.new("RGBA", S, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).ellipse((S[0] / 2 - rx, S[1] / 2 - ry, S[0] / 2 + rx, S[1] / 2 + ry), fill=(40, 20, 50, alpha))
+    layer = layer.filter(ImageFilter.GaussianBlur(max(2, ry * 0.45)))
+    img.paste(layer, (int(cx - S[0] / 2), int(cy - S[1] / 2)), layer)
+
+
+def volume(img, pts, hi=70, lo=80, light=(-0.45, -0.55)):
+    """Pencahayaan volume: sorot terang di sisi cahaya, gelap di sisi sebaliknya (dipotong bentuk objek)."""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, y0, x1, y1 = int(min(xs)) - 2, int(min(ys)) - 2, int(max(xs)) + 2, int(max(ys)) + 2
+    w_, h_ = x1 - x0, y1 - y0
+    if w_ < 8 or h_ < 8:
+        return
+    mask = Image.new("L", (w_, h_), 0)
+    ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in pts], fill=255)
+    cx, cy = w_ / 2 + light[0] * w_ * 0.55, h_ / 2 + light[1] * h_ * 0.55
+    dark = Image.new("L", (w_, h_), lo)
+    ImageDraw.Draw(dark).ellipse((cx - w_ * .75, cy - h_ * .75, cx + w_ * .75, cy + h_ * .75), fill=0)
+    dark = dark.filter(ImageFilter.GaussianBlur(max(4, min(w_, h_) * 0.18)))
+    light_l = Image.new("L", (w_, h_), 0)
+    ImageDraw.Draw(light_l).ellipse((cx - w_ * .28, cy - h_ * .22, cx + w_ * .12, cy + h_ * .08), fill=hi)
+    light_l = light_l.filter(ImageFilter.GaussianBlur(max(4, min(w_, h_) * 0.12)))
+    dk = Image.new("RGBA", (w_, h_), (30, 14, 60, 255))
+    dk.putalpha(ImageChops.multiply(dark, mask))
+    lt_ = Image.new("RGBA", (w_, h_), (255, 255, 255, 255))
+    lt_.putalpha(ImageChops.multiply(light_l, mask))
+    img.paste(dk, (x0, y0), dk)
+    img.paste(lt_, (x0, y0), lt_)
+
+
 # ------------------------------------------------------------------ slime
-def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0):
+def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
     """q: squash. Mengembalikan (pusat badan, atas badan, lebar)."""
     Wb = 250 * u * (1 + q)
     Hb = 215 * u * (1 - q * 0.9)
@@ -153,8 +217,9 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0):
         x = cx + Wb / 2 * math.copysign(abs(ca) ** (2 / 2.6), ca)
         y = cyb - Hb * 0.5 * (abs(sa) ** 0.95) if sa < 0 else cyb + Hb * 0.5 * (abs(sa) ** (2 / 6))
         pts.append((x, y))
-    d.ellipse((cx - Wb * 0.55, gy - 10 * u, cx + Wb * 0.55, gy + 16 * u), fill=(215, 200, 180))
     d.polygon(pts, fill=SLIME_COL)
+    if img is not None:
+        volume(img, pts, hi=95, lo=95)
     d.line(pts + [pts[0]], fill=INK, width=max(3, int(8 * u)), joint="curve")
     d.ellipse((cx - Wb * 0.32, cyb - Hb * 0.42, cx - Wb * 0.12, cyb - Hb * 0.27), fill=(220, 255, 238))
     top = cyb - Hb * 0.5
@@ -163,6 +228,7 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0):
     sway = math.sin(t * 2.4) * 8 * u
     tip = (cx + 40 * u + sway, hb_y - 210 * u * (1 - q * .4))
     d.polygon([(cx - hw * 0.8, hb_y), (cx + hw * 0.8, hb_y), tip], fill=(112, 78, 190))
+    d.polygon([tip, (cx + hw * 0.8, hb_y), (cx + hw * 0.02, hb_y)], fill=(88, 58, 160))
     d.line([(cx - hw * 0.8, hb_y), tip, (cx + hw * 0.8, hb_y)], fill=INK, width=max(3, int(7 * u)), joint="curve")
     d.polygon([(cx - hw * 0.8, hb_y), (cx + hw * 0.8, hb_y), (cx + hw * 0.7, hb_y - 30 * u), (cx - hw * 0.7, hb_y - 30 * u)],
               fill=hat_col)
@@ -301,14 +367,28 @@ def draw_cork(d, center, ang, s):
     d.line([pts[0], pts[1]], fill=(222, 178, 126), width=max(2, int(4 * s)))
 
 
+SHELF_DX, SHELF_DY = -34, -18  # kedalaman rak (sisi belakang bergeser ke arah titik hilang)
+
+
 def draw_shelf(d, x0, x1, ys, gy, u, tiers_names):
-    """Rak kayu: ys = daftar y papan (atas ke bawah); tiers_names tidak dipakai (label digambar terpisah)."""
+    """Rak kayu 3D: tampak sisi kiri + permukaan atas + papan berkedalaman. ys = y papan (atas ke bawah)."""
     top = ys[0] - 215 * u
-    d.rounded_rectangle((x0, top, x1, gy), radius=int(10 * u), fill=(214, 172, 120), outline=INK, width=max(3, int(7 * u)))
-    d.rectangle((x0 + 10 * u, top + 10 * u, x1 - 10 * u, gy - 10 * u), fill=(236, 205, 160))
+    dx, dy = SHELF_DX * u, SHELF_DY * u
+    wd, wd2, wd3 = (214, 172, 120), (170, 126, 82), (236, 200, 150)
+    lw = max(3, int(6 * u))
+    # panel belakang + sisi kiri + atas
+    d.rectangle((x0 + dx, top + dy, x1 + dx, gy + dy), fill=(188, 142, 96), outline=INK, width=lw)
+    d.polygon([(x0, top), (x0 + dx, top + dy), (x0 + dx, gy + dy), (x0, gy)], fill=wd2, outline=INK)
+    d.polygon([(x0, top), (x0 + dx, top + dy), (x1 + dx, top + dy), (x1, top)], fill=wd3, outline=INK)
+    d.line([(x0, top), (x0 + dx, top + dy), (x0 + dx, gy + dy), (x0, gy)], fill=INK, width=lw)
+    # papan: permukaan atas (berkedalaman) + tepi depan
     for y in ys:
-        d.rounded_rectangle((x0 - 8 * u, y, x1 + 8 * u, y + 24 * u), radius=int(6 * u), fill=(176, 130, 84), outline=INK,
-                            width=max(3, int(6 * u)))
+        d.polygon([(x0, y), (x0 + dx, y + dy), (x1 + dx, y + dy), (x1, y)], fill=(224, 186, 134), outline=INK)
+        d.rounded_rectangle((x0 - 6 * u, y, x1 + 6 * u, y + 24 * u), radius=int(6 * u), fill=(176, 130, 84), outline=INK, width=lw)
+    # rangka depan (tiang kiri-kanan + balok atas)
+    for xa, xb in ((x0 - 6 * u, x0 + 14 * u), (x1 - 14 * u, x1 + 6 * u)):
+        d.rectangle((xa, top, xb, gy), fill=wd, outline=INK, width=lw)
+    d.rectangle((x0 - 6 * u, top, x1 + 6 * u, top + 16 * u), fill=wd, outline=INK, width=lw)
 
 
 def cauldron_surface(level, u):
@@ -345,6 +425,8 @@ def draw_cauldron(d, img, jx, gy, u, liquid, level, stick, t, swirl):
         pts_r.append((jx + hw, y))
     body = pts_l + pts_r[::-1]
     d.polygon(body, fill=iron)
+    volume(img, body, hi=85, lo=100)
+    d = ImageDraw.Draw(img)
     d.ellipse((jx - 100 * u, y1 - 22 * u, jx + 100 * u, y1 + 22 * u), fill=iron)
     d.line(pts_l + [(jx - 100 * u, y1 + 8 * u), (jx + 100 * u, y1 + 8 * u)] + pts_r[::-1], fill=INK, width=max(4, int(9 * u)),
            joint="curve")
@@ -380,12 +462,35 @@ def draw_cauldron(d, img, jx, gy, u, liquid, level, stick, t, swirl):
             by_ = rim_y + oy - p * 85 * u
             br = (6 + 7 * (1 - p)) * u
             d.ellipse((bx_ - br, by_ - br, bx_ + br, by_ + br), outline=mixc(liquid, (255, 255, 255), .55), width=max(2, int(3 * u)))
-    # sendok kayu (ujung bawah masuk ke kuali)
+    # sendok kayu: bagian kering di udara, bagian basah menembus permukaan & hilang di dalam cairan
     if stick:
-        d.line(list(stick), fill=INK, width=max(4, int(17 * u)))
-        d.line(list(stick), fill=WOOD, width=max(2, int(11 * u)))
-        b = stick[1]
-        d.ellipse((b[0] - 17 * u, b[1] - 12 * u, b[0] + 17 * u, b[1] + 12 * u), fill=WOOD, outline=INK, width=max(2, int(4 * u)))
+        T, B = stick
+        ys_ = rim_y + oy
+        wet = B[1] > ys_ + 1 and T[1] < ys_
+        if wet:
+            sf = (ys_ - T[1]) / (B[1] - T[1])
+            E = (T[0] + (B[0] - T[0]) * sf, ys_)
+        else:
+            E = B
+        d.line([T, E], fill=INK, width=max(4, int(17 * u)))
+        d.line([T, E], fill=WOOD, width=max(2, int(11 * u)))
+        if wet:
+            bw, bh = int(2 * rxo) + 4, int(2 * ryo) + 4
+            ox, oy0 = jx - rxo - 2, rim_y - ryo - 2
+            layer = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
+            wc = mixc(WOOD, liquid, .55)
+            ImageDraw.Draw(layer).line([(E[0] - ox, E[1] - oy0), (B[0] - ox, B[1] - oy0)], fill=wc + (255,), width=max(4, int(15 * u)))
+            mask = Image.new("L", (bw, bh), 0)
+            ImageDraw.Draw(mask).ellipse((2, 2, bw - 2, bh - 2), fill=255)
+            layer.putalpha(ImageChops.multiply(layer.split()[3], mask))
+            img.paste(layer, (int(ox), int(oy0)), layer)
+            d = ImageDraw.Draw(img)
+            rr = (30 + 8 * math.sin(t * 6)) * u
+            for k_, a_ in ((1.0, .8), (1.7, .45)):
+                d.ellipse((E[0] - rr * k_, E[1] - rr * k_ * .26, E[0] + rr * k_, E[1] + rr * k_ * .26),
+                          outline=mixc(liquid, (255, 255, 255), a_), width=max(2, int(3 * u)))
+        else:
+            d.ellipse((E[0] - 17 * u, E[1] - 12 * u, E[0] + 17 * u, E[1] + 12 * u), fill=WOOD, outline=INK, width=max(2, int(4 * u)))
     # bibir depan menutupi ujung sendok
     d.arc((jx - 150 * u, rim_y - 36 * u, jx + 150 * u, rim_y + 36 * u), 5, 175, fill=(86, 88, 116), width=max(6, int(16 * u)))
     d.arc((jx - 150 * u, rim_y - 36 * u, jx + 150 * u, rim_y + 36 * u), 5, 175, fill=INK, width=max(3, int(5 * u)))
@@ -408,8 +513,10 @@ def timeline(c):
 def frame(t, c, segs, total, bg, w, h):
     u = w / 1080
     us = u * 1.25          # skala slime
-    sb = u * (1.2 if len(c['paint_keys']) <= 4 else 0.95)  # skala botol
+    sb = u * 0.94 * (1.2 if len(c['paint_keys']) <= 4 else 0.95)  # skala botol (di rak)
     gy = int(h * GYF)
+    gy_s, u_s = gy - 70 * u, u * 0.94      # rak: agak di belakang (lebih jauh)
+    gy_c, u_c = gy + 16 * u, u * 1.0      # kuali: agak di depan (lebih dekat)
     img = bg.copy()
     d = ImageDraw.Draw(img)
     final = tuple(c["rgb"])
@@ -417,9 +524,9 @@ def frame(t, c, segs, total, bg, w, h):
     n_k = len(keys)
 
     cx_s = w * 0.5          # slime di tengah
-    jx = w * 0.20           # kendi di kiri
+    jx = w * 0.19           # kendi di kiri
     sh0, sh1 = w * 0.70, w * 0.985  # rak di kanan
-    board = [gy - 570 * u, gy - 300 * u]  # y papan atas, bawah
+    board = [gy_s - 570 * u_s, gy_s - 300 * u_s]  # y papan atas, bawah
     per = math.ceil(n_k / 2)
 
     def slot(j):
@@ -429,7 +536,7 @@ def frame(t, c, segs, total, bg, w, h):
         span = sh1 - sh0 - 60 * u
         gap = min(112 * u, span / max(cnt, 1))
         x = (sh0 + sh1) / 2 + (idx - (cnt - 1) / 2) * gap
-        return (x, board[tier] - 52 * sb), board[tier]
+        return (x, board[tier] - 52 * sb - 8 * u_s), board[tier]
 
     cur = segs[-1]
     for s_ in segs:
@@ -440,9 +547,9 @@ def frame(t, c, segs, total, bg, w, h):
     lt = t - t0
 
     # posisi kuali + sendok kayu (bersandar di dalam kuali)
-    rim_y = gy - CAU_RIM * u
-    bot_rest = (jx + 26 * u, rim_y + 8 * u)
-    top_rest = (jx - 115 * u, rim_y - 280 * u)
+    rim_y = gy_c - CAU_RIM * u_c
+    bot_rest = (jx + 26 * u_c, rim_y + 70 * u_c)
+    top_rest = (jx - 115 * u_c, rim_y - 280 * u_c)
     stick = (top_rest, bot_rest)
     stir_amt = 0.0
 
@@ -554,8 +661,8 @@ def frame(t, c, segs, total, bg, w, h):
         lift = ease_io(lt / 0.8) * (1 - ease_io((lt - 3.2) / 0.6))
         ang = lt * 9.5
         k_in = ease_io((lt - 0.8) / 0.4) * (1 - ease_io((lt - 3.0) / 0.4))
-        bot_st = (jx + math.cos(ang) * 58 * u, rim_y + 6 * u + math.sin(ang) * 13 * u)
-        bot = (lerp(bot_rest[0], bot_st[0], k_in), lerp(bot_rest[1], bot_st[1], k_in) - 40 * u * lift * (1 - k_in))
+        bot_st = (jx + math.cos(ang) * 62 * u_c, rim_y + 70 * u_c + math.sin(ang) * 18 * u_c)
+        bot = (lerp(bot_rest[0], bot_st[0], k_in), lerp(bot_rest[1], bot_st[1], k_in) - 130 * u_c * lift * (1 - k_in))
         stick = ((top_rest[0] - (bot[0] - bot_rest[0]) * 2.2, top_rest[1] - (bot[1] - bot_rest[1]) * 2.2), bot)
         stir_amt = k_in
         target = (lerp(stick[0][0], stick[1][0], 0.2), lerp(stick[0][1], stick[1][1], 0.2))
@@ -607,23 +714,30 @@ def frame(t, c, segs, total, bg, w, h):
             stext(d, (w / 2, h * 0.305), c["hex"], 40 * u, fill=(120, 96, 110))
 
     # ------------------------------------------------------------ rak + botol (kanan)
-    draw_shelf(d, sh0, sh1, board, gy, u, None)
+    add_shadow(img, (sh0 + sh1) / 2 - 10 * u, gy_s + 6 * u, (sh1 - sh0) / 2 + 40 * u, 30 * u, 95)
+    d = ImageDraw.Draw(img)
+    draw_shelf(d, sh0, sh1, board, gy_s, u_s, None)
     for j, kk in enumerate(keys):
         a_, by = slot(j)
         if held != kk:
             draw_bottle(d, a_, 0.0, sb, PAINT[kk], bfill(kk))
             draw_cork(d, (a_[0], a_[1] - 118 * sb), 0.0, sb)
-        stext(d, (a_[0], by + 12 * u), NAMES[kk], 21 * u, fill=INK)
+        stext(d, (a_[0], by + 12 * u_s), NAMES[kk], 21 * u_s, fill=INK)
 
     # ------------------------------------------------------------ kendi (kiri)
-    draw_cauldron(d, img, jx, gy, u, liquid, level, stick, t, stir_amt)
+    add_shadow(img, jx + 10 * u, gy_c + 8 * u, 175 * u_c, 34 * u_c, 105)
+    d = ImageDraw.Draw(img)
+    draw_cauldron(d, img, jx, gy_c, u_c, liquid, level, stick, t, stir_amt)
     d = ImageDraw.Draw(img)
 
     # ------------------------------------------------------------ slime (tengah)
     sc = clamp(scale_in, 0, 1.15)
     gys = gy - jump
     side = 1 if (target is None or target[0] >= cx_s) else -1
-    cyb, top, Wb = slime_body(d, cx_s, gys, us * sc, q, mood, t, final, look=0.6 * side)
+    add_shadow(img, cx_s, gy + 10 * u, 150 * us * sc * (1 - jump / (900 * u)), 28 * us * sc, 105 - int(40 * jump / (150 * u)))
+    d = ImageDraw.Draw(img)
+    cyb, top, Wb = slime_body(d, cx_s, gys, us * sc, q, mood, t, final, look=0.6 * side, img=img)
+    d = ImageDraw.Draw(img)
     wand_base = (cx_s + side * Wb * 0.42, gys - 215 * us * sc * 0.42)
     tip = None
     if sc > 0.3:
@@ -653,7 +767,7 @@ def frame(t, c, segs, total, bg, w, h):
             star(d, cork_[0][0] + 22 * sb, cork_[0][1] - 20 * sb, (9 + 4 * math.sin(t * 9)) * u, (255, 214, 80), t * 2)
         if pouring and theta < -80:
             lx, ly = bottle_lip(a_, theta, sb)
-            ys = rim_y + cauldron_surface(level, u)
+            ys = rim_y + cauldron_surface(level, u_c)
             d.line((lx, ly, lx, ys), fill=PAINT[kk], width=int(15 * u))
             rnd = random.Random(int(t * 15))
             for _ in range(5):
