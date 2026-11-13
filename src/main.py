@@ -8,7 +8,7 @@ import sys
 import traceback
 from zoneinfo import ZoneInfo
 
-from . import colorfact, colorlong, colormix, colorvs, db, history, images, mascot, notify, script_gen, slime, trends, tts, upload_facebook, upload_youtube, video
+from . import colorfact, colorlong, colormix, colorvs, db, history, images, mascot, notify, script_gen, slime, slime_i18n, trends, tts, upload_facebook, upload_youtube, video
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "output")
@@ -579,6 +579,18 @@ def _process_slime(item: str, ccfg: dict, used: set) -> str:
     shutil.rmtree(os.path.join(out, "vo"), ignore_errors=True)
     print(f"[{pid}] Video selesai ({dur:.1f} detik, {'dengan narasi' if narr else 'tanpa narasi'}): {final}")
 
+    langs = _slime_langs(ccfg) if narr else []   # subtitle hanya bila ada narasi
+    srts = _slime_subtitles(c, out, langs)
+    loc = {}
+    for lg in langs:
+        lm = slime_i18n.localized(c, lg)
+        if lm:
+            loc[lg] = {"title": lm[0], "description": lm[1]}
+    if loc:
+        data["localizations"], data["default_language"] = loc, "en"
+    if srts:
+        print(f"[{pid}] Subtitle dibuat: {', '.join(srts)} (berkas subtitle_<bahasa>.srt di {out})")
+
     if os.environ.get("UPLOAD_YOUTUBE") == "0":
         print(f"[{pid}] 🧪 DRY-RUN: upload dilewati. Video: {final}")
         _manual_ref(pid, tid, data, final)
@@ -594,7 +606,52 @@ def _process_slime(item: str, ccfg: dict, used: set) -> str:
         db.log_post(ccfg["log_country"], tid, data["title"], vid)
     except Exception as e:  # noqa: BLE001
         print(f"[{pid}] ⚠️ Gagal mencatat ke database (video tetap terupload): {str(e)[:150]}")
+    _upload_slime_captions(pid, vid, c, srts, ccfg)
     return f"[{pid}] https://youtube.com/shorts/{vid} — {data['title']} ({'tayang ' + slot[1] if slot else 'privacy: ' + ccfg['privacy']})"
+
+
+LANG_NAME = {"en": "English", "id": "Indonesian", "es": "Spanish", "pt": "Portuguese", "fr": "French", "de": "German",
+             "hi": "Hindi", "ja": "Japanese", "ko": "Korean", "ar": "Arabic", "tr": "Turkish"}
+
+
+def _slime_langs(ccfg: dict) -> list:
+    """Bahasa subtitle/judul dari config "caption_langs" (default id, es, pt). [] = tanpa subtitle. Tiap track memakai sekitar 400 unit kuota API."""
+    raw = ccfg.get("caption_langs", ["id", "es", "pt"]) or []
+    ok = [x for x in raw if x in slime_i18n.SUPPORTED]
+    for x in raw:
+        if x not in slime_i18n.SUPPORTED:
+            print(f"⚠️ Bahasa subtitle '{x}' belum didukung (tersedia: {', '.join(slime_i18n.SUPPORTED)}). Dilewati.")
+    return ok
+
+
+def _slime_subtitles(c: dict, out: str, langs: list) -> dict:
+    """Tulis berkas .srt per bahasa ke folder output; kembalikan {bahasa: isi srt}."""
+    cues = slime.caption_cues()
+    res = {}
+    if not cues:
+        return res
+    for lg in langs:
+        txt = slime_i18n.srt(c, cues, lg)
+        res[lg] = txt
+        with open(os.path.join(out, f"subtitle_{lg}.srt"), "w", encoding="utf-8") as f:
+            f.write(txt)
+    return res
+
+
+def _upload_slime_captions(pid: str, vid: str, c: dict, srts: dict, ccfg: dict) -> None:
+    """Unggah track subtitle. Video sudah tayang/terjadwal: kegagalan di sini hanya peringatan, bukan error run."""
+    for lg, txt in srts.items():
+        try:
+            upload_youtube.upload_caption(vid, lg, txt, ccfg["token_env"], LANG_NAME.get(lg, lg))
+            print(f"[{pid}] 💬 Subtitle {lg} terpasang.")
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            print(f"[{pid}] ⚠️ Subtitle {lg} gagal: {msg[:160]}")
+            if any(k in msg for k in ("insufficientPermissions", "invalid_scope", "forbidden", "403", "quota")):
+                print(f"[{pid}] ℹ️ Token {ccfg['token_env']} belum punya izin subtitle (youtube.force-ssl) atau kuota habis. "
+                      "Buat ulang refresh token dengan scope youtube.upload DAN youtube.force-ssl. Subtitle lain dilewati; "
+                      "berkas .srt ada di folder output (artifact) untuk dipasang manual di YouTube Studio.")
+                break
 
 
 def _slime_jobs(ccfg: dict):

@@ -1183,17 +1183,24 @@ def make_voice_track(c, workdir, voice="en_US-lessac-medium", pitch=VOICE_PITCH,
 
 
 _CAPTIONS = []   # [(mulai, selesai, durasi_suara, teks)] diisi render(); kosong = pakai caption bawaan
+LAST_CUES = []   # [(id, mulai, selesai, teks_en)] untuk berkas subtitle YouTube (SRT)
+
+
+def caption_cues():
+    return list(LAST_CUES)
 
 
 def set_captions(segs, voice):
     """Subtitle mengikuti narasi: tampil saat kalimat diucapkan, kata yang sedang diucapkan disorot."""
     _CAPTIONS.clear()
+    LAST_CUES.clear()
     for kind, key, t0, dur in segs:
         cid = f"ling:{key}" if kind == "ling" else kind
         v = (voice or {}).get(cid)
         if v:
             st = t0 + v["off"]
             _CAPTIONS.append((st, st + v["dur"] + 0.3, v["dur"], v["text"].replace(" percent", "%")))
+            LAST_CUES.append((cid, st, st + v["dur"] + 0.3, v["text"].replace(" percent", "%")))
 
 
 def draw_subtitle(d, w, h, u, t, y_frac=0.865):

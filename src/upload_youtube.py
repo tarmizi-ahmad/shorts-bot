@@ -5,9 +5,12 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+# Subtitle (captions.insert) butuh izin tambahan ini. Refresh token lama (hanya youtube.upload) tidak bisa memakainya:
+# buat ulang tokennya dengan KEDUA scope, lihat README / catatan di main.py.
+CAPTION_SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 
 
-def _creds(token_env: str = "YT_REFRESH_TOKEN"):
+def _creds(token_env: str = "YT_REFRESH_TOKEN", scopes=None):
     """token_env = nama secret refresh token. Channel berbeda = refresh token berbeda."""
     refresh = os.environ.get(token_env, "").strip()
     if not refresh:
@@ -23,12 +26,22 @@ def _creds(token_env: str = "YT_REFRESH_TOKEN"):
         client_id=client_id,
         client_secret=client_secret,
         token_uri="https://oauth2.googleapis.com/token",
-        scopes=SCOPES,
+        scopes=scopes or SCOPES,
     )
 
 
 def _service(token_env: str = "YT_REFRESH_TOKEN"):
     return build("youtube", "v3", credentials=_creds(token_env))
+
+
+def upload_caption(video_id: str, lang: str, srt_text: str, token_env: str = "YT_REFRESH_TOKEN", name: str = "") -> str:
+    """Tambah satu track subtitle (SRT) ke video. Butuh scope youtube.force-ssl; biaya kuota sekitar 400 unit per track."""
+    import io
+    from googleapiclient.http import MediaIoBaseUpload
+    svc = build("youtube", "v3", credentials=_creds(token_env, CAPTION_SCOPES))
+    body = {"snippet": {"videoId": video_id, "language": lang, "name": name, "isDraft": False}}
+    media = MediaIoBaseUpload(io.BytesIO(srt_text.encode("utf-8")), mimetype="application/octet-stream", resumable=False)
+    return svc.captions().insert(part="snippet", body=body, media_body=media).execute()["id"]
 
 
 def check_auth(token_env: str = "YT_REFRESH_TOKEN") -> None:
@@ -56,8 +69,24 @@ def upload(path: str, meta: dict, privacy: str = "private", token_env: str = "YT
     if publish_at:
         body["status"]["privacyStatus"] = "private"
         body["status"]["publishAt"] = publish_at
+    loc = meta.get("localizations")
+    if loc:
+        body["snippet"]["defaultLanguage"] = meta.get("default_language", "en")
+        body["localizations"] = {k: {"title": v["title"][:100], "description": v["description"][:4900]} for k, v in loc.items()}
+    try:
+        return _insert(path, body, token_env, "snippet,status,localizations" if loc else "snippet,status")
+    except Exception as e:  # noqa: BLE001 - terjemahan judul gagal jangan sampai menggagalkan upload
+        if not loc or "uploadLimitExceeded" in str(e) or "exceeded the number of videos" in str(e):
+            raise
+        print(f"⚠️ Upload dengan judul/deskripsi multi-bahasa ditolak ({str(e)[:120]}). Mengulang tanpa terjemahan.")
+        body.pop("localizations", None)
+        body["snippet"].pop("defaultLanguage", None)
+        return _insert(path, body, token_env, "snippet,status")
+
+
+def _insert(path: str, body: dict, token_env: str, part: str) -> str:
     media = MediaFileUpload(path, mimetype="video/mp4", resumable=True)
-    req = _service(token_env).videos().insert(part="snippet,status", body=body, media_body=media)
+    req = _service(token_env).videos().insert(part=part, body=body, media_body=media)
     resp = None
     while resp is None:
         _, resp = req.next_chunk()

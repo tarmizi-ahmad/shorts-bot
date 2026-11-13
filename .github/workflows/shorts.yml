@@ -131,5 +131,6 @@ jobs:
             output/**/final.mp4
             output/report.txt
             output/color_meta.md
+            output/**/*.srt
           if-no-files-found: ignore
           retention-days: 7
