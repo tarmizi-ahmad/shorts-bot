@@ -522,7 +522,7 @@ def _color_jobs(cfg: dict, ccfg: dict, dry_run: bool):
 # ------------------------------------------------------------------ mode slime_mix (animasi tanpa suara)
 def slime_cfg(cfg: dict) -> dict:
     """Pengaturan slime_mix: dasarnya sama dengan color_mix (token, jadwal, privasi), bisa ditimpa lewat blok "slime_mix" di config.json."""
-    return {**color_cfg(cfg), "id": "slime_mix", "max_per_run": 1, **cfg.get("slime_mix", {})}
+    return {**color_cfg(cfg), "id": "slime_mix", "max_per_run": 1, "narration": True, "voice_pitch": 1.3, **cfg.get("slime_mix", {})}
 
 
 def _slime_topic(label: str) -> str:
@@ -540,11 +540,19 @@ def _slime_pick(taken: set):
     return None
 
 
+def _slime_narration(ccfg: dict):
+    """Pengaturan narasi untuk slime.render (None = video tanpa suara). Kunci config: "narration": true/false, "voice", "voice_pitch"."""
+    if not ccfg.get("narration", True):
+        return None
+    return {"voice": ccfg.get("voice"), "pitch": float(ccfg.get("voice_pitch", 1.3))}
+
+
 def _slime_meta(c: dict, ccfg: dict) -> dict:
     paint_line, screen_line = colormix._lines(c)
     title, desc = colormix.make_meta(c, paint_line, screen_line)
     lab = c["label"]
-    desc = desc.replace("Here is the exact recipe.", "Watch the little slime wizard mix it step by step - no talking, just magic!", 1)
+    desc = desc.replace("Here is the exact recipe.", "Watch the little slime wizard mix it step by step!" if ccfg.get("narration", True)
+                        else "Watch the little slime wizard mix it step by step - no talking, just magic!", 1)
     return {
         "title": title, "description": desc,
         "tags": ["color mixing", "how to mix colors", f"how to make {lab.lower()}", f"{lab.lower()} color mix", "slime", "satisfying",
@@ -566,8 +574,10 @@ def _process_slime(item: str, ccfg: dict, used: set) -> str:
     out = os.path.join(OUT_DIR, pid, tid.replace(":", "_").replace("#", "x"))
     os.makedirs(out, exist_ok=True)
     final = os.path.join(out, "final.mp4")
-    dur = slime.render(c, final, ccfg["width"], ccfg["height"], bg_image=slime.DEFAULT_BG)
-    print(f"[{pid}] Video selesai ({dur:.1f} detik, tanpa narasi): {final}")
+    narr = _slime_narration(ccfg) if slime.DEFAULT_BG else None   # narasi hanya untuk tata letak latar gambar
+    dur = slime.render(c, final, ccfg["width"], ccfg["height"], bg_image=slime.DEFAULT_BG, narration=narr)
+    shutil.rmtree(os.path.join(out, "vo"), ignore_errors=True)
+    print(f"[{pid}] Video selesai ({dur:.1f} detik, {'dengan narasi' if narr else 'tanpa narasi'}): {final}")
 
     if os.environ.get("UPLOAD_YOUTUBE") == "0":
         print(f"[{pid}] 🧪 DRY-RUN: upload dilewati. Video: {final}")
