@@ -453,9 +453,11 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
     rnd = random.Random(11)
     for i in range(26):  # kilau bintang di dalam badan
         px_, py_ = bw * (.14 + .72 * rnd.random()), bh * (.28 + .66 * rnd.random())
+        if .17 < px_ / bw < .83 and .26 < py_ / bh < .74:   # jangan menimpa wajah
+            continue
         tw = 0.5 + 0.5 * math.sin(t * 3.2 + i * 1.7)
         star(gd, px_, py_, (3 + 5 * tw) * u * 1.2, (235, 255, 250), i)
-    for bxr, byr, br in ((.26, .70, .05), (.70, .76, .045), (.60, .50, .03)):  # gelembung
+    for bxr, byr, br in ((.18, .84, .045), (.80, .86, .04), (.62, .90, .028)):  # gelembung
         gd.ellipse((bw * bxr - br * bw, bh * byr - br * bw, bw * bxr + br * bw, bh * byr + br * bw),
                    outline=(225, 255, 248), width=max(2, int(3 * u)))
         gd.ellipse((bw * bxr - br * bw * .5, bh * byr - br * bw * .6, bw * bxr - br * bw * .1, bh * byr - br * bw * .2),
@@ -469,8 +471,8 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
         d.polygon(pts, fill=mixc(top_c, bot_c, .5))
     d.line(pts + [pts[0]], fill=rim_c, width=max(3, int(5 * u)), joint="curve")   # tepi terang
     # kilau besar di kiri
-    d.ellipse((cx - 0.34 * W, gy - 0.60 * H, cx - 0.25 * W, gy - 0.60 * H + 0.09 * W), fill=(255, 255, 255))
-    d.ellipse((cx - 0.25 * W, gy - 0.48 * H, cx - 0.215 * W, gy - 0.48 * H + 0.06 * W), fill=(255, 255, 255))
+    d.ellipse((cx - 0.40 * W, gy - 0.50 * H, cx - 0.32 * W, gy - 0.50 * H + 0.08 * W), fill=(255, 255, 255))
+    d.ellipse((cx - 0.40 * W, gy - 0.38 * H, cx - 0.37 * W, gy - 0.38 * H + 0.05 * W), fill=(255, 255, 255))
     # topi penyihir ungu + pita warna hasil + gesper emas + bintang
     hb = gy - 0.93 * H
     hw = W * 0.40
@@ -491,7 +493,7 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
                         width=max(3, int(6 * u)))
     d.ellipse((tip[0] - 0.045 * H, tip[1] - 0.045 * H, tip[0] + 0.045 * H, tip[1] + 0.045 * H), fill=GOLD)
     # wajah: mata oval gelap + kilau, pipi, mulut
-    ey = gy - 0.42 * H
+    ey = gy - 0.56 * H
     eye_c = (24, 70, 80)
     blink = (t % 3.3) < 0.12
     for sg in (-1, 1):
@@ -505,8 +507,8 @@ def slime_body(d, cx, gy, u, q, mood, t, hat_col, look=0.0, img=None):
             d.ellipse((ex - rw * .45, ey - rh * .78, ex + rw * .55, ey - rh * .78 + rw * 1.0), fill=(255, 255, 255))
             d.ellipse((ex + rw * .1, ey + rh * .2, ex + rw * .45, ey + rh * .2 + rw * .35), fill=(255, 255, 255))
         bx = cx + sg * 0.30 * W
-        d.ellipse((bx - 0.05 * W, ey + 0.20 * H, bx + 0.05 * W, ey + 0.20 * H + 0.07 * W), fill=(255, 160, 185))
-    my, mc = ey + 0.22 * H, (226, 100, 112)
+        d.ellipse((bx - 0.05 * W, ey + 0.15 * H, bx + 0.05 * W, ey + 0.15 * H + 0.07 * W), fill=(255, 160, 185))
+    my, mc = ey + 0.17 * H, (226, 100, 112)
     if mood in ("grin", "happy"):
         d.pieslice((cx - 0.085 * W, my - 0.05 * H, cx + 0.085 * W, my + 0.12 * H * 1.4), 0, 180, fill=(40, 40, 70))
         d.pieslice((cx - 0.05 * W, my + 0.03 * H, cx + 0.05 * W, my + 0.12 * H * 1.4), 0, 180, fill=mc)
@@ -1077,6 +1079,360 @@ def frame(t, c, segs, total, bg, w, h):
     return img
 
 
+# ================================================================== LAYOUT LAB (latar gambar)
+# koordinat dalam ruang 1080 x 1920 (gambar latar dipotong 'cover' ke ukuran ini)
+JARS_X = [640, 754, 875, 999]
+JAR_BASE, JAR_TOP, JAR_HW = 1371, 1226, 43
+JAR_FMAX = 116            # tinggi isi maksimum toples
+BOT_X, BOT_TOP, BOT_BASE = 300, 1296, 1486
+BOT_FMAX = 124            # tinggi isi maksimum botol (dari dasar)
+T_LING, T_MIX = 3.6, 6.0
+
+
+def timeline_lab(c):
+    segs, t = [("intro", None, 0.0, T_INTRO)], T_INTRO
+    for k in c["paint_keys"]:
+        segs.append(("ling", k, t, T_LING))
+        t += T_LING
+    for nm, d_ in (("mix", T_MIX), ("reveal", T_REVEAL), ("cta", T_CTA)):
+        segs.append((nm, None, t, d_))
+        t += d_
+    return segs, t
+
+
+def _rb_poly(cx, top, base, hw, r):
+    """Siluet tabung dengan dasar membulat."""
+    pts = [(cx - hw, top), (cx - hw, base - r)]
+    for a in range(180, 89, -10):
+        pts.append((cx - hw + r + r * math.cos(math.radians(a)), base - r + r * math.sin(math.radians(a))))
+    for a in range(90, -1, -10):
+        pts.append((cx + hw - r + r * math.cos(math.radians(a)), base - r + r * math.sin(math.radians(a))))
+    pts.append((cx + hw, top))
+    return pts
+
+
+def _bottle_poly(cx):
+    L = [(-19, 1300), (-19, 1345), (-24, 1360), (-34, 1372), (-42, 1388), (-42, 1460)]
+    pts = [(cx + x, y) for x, y in L]
+    r = 26
+    for a in range(180, 89, -10):
+        pts.append((cx - 42 + r + r * math.cos(math.radians(a)), 1486 - r + r * math.sin(math.radians(a))))
+    for a in range(90, -1, -10):
+        pts.append((cx + 42 - r + r * math.cos(math.radians(a)), 1486 - r + r * math.sin(math.radians(a))))
+    pts += [(cx + 42, 1388), (cx + 34, 1372), (cx + 24, 1360), (cx + 19, 1345), (cx + 19, 1300)]
+    return pts
+
+
+def fill_liquid(img, poly, y_top, col, t, u, alpha=222):
+    """Cairan bening di dalam wadah kaca: dipotong siluet, permukaan elips terang, kilau kiri, gelembung."""
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    x0, y0, x1, y1 = int(min(xs)) - 3, int(min(ys)) - 12 * int(u + 1), int(max(xs)) + 3, int(max(ys)) + 3
+    bw, bh = x1 - x0, y1 - y0
+    if bw < 8 or bh < 8 or y_top >= max(ys) - 2:
+        return
+    mask = Image.new("L", (bw, bh), 0)
+    ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in poly], fill=255)
+    m = np.array(mask)
+    cut = int(max(0, y_top - y0))
+    m[:cut, :] = 0
+    row = m[min(bh - 1, cut + 3)]
+    nz = np.nonzero(row)[0]
+    if nz.size == 0:
+        return
+    xl, xr = int(nz[0]), int(nz[-1])
+    mask = Image.fromarray(m)
+    ry = 8 * u
+    ImageDraw.Draw(mask).ellipse((xl, cut - ry, xr, cut + ry), fill=255)
+    yy = np.linspace(1.0, 0.72, bh)[:, None, None]
+    rgb = (np.ones((bh, bw, 3)) * np.array(col)[None, None, :] * yy).clip(0, 255).astype(np.uint8)
+    lay = Image.fromarray(rgb, "RGB")
+    ld = ImageDraw.Draw(lay)
+    light = mixc(col, (255, 255, 255), .55)
+    ld.ellipse((xl, cut - ry, xr, cut + ry), fill=light)
+    ld.ellipse((xl + 5 * u, cut - ry * .55, xr - 5 * u, cut + ry * .55), fill=mixc(col, (255, 255, 255), .25))
+    ld.rectangle((xl + 6 * u, cut + 6 * u, xl + 13 * u, bh), fill=mixc(col, (255, 255, 255), .5))
+    for i in range(4):  # gelembung naik
+        p = (t * 0.4 + i * 0.25) % 1.0
+        bxx = xl + (xr - xl) * (0.25 + 0.5 * ((i * 37) % 10) / 10)
+        byy = bh - 6 * u - p * max(1.0, bh - cut - 10 * u)
+        if byy > cut + 4 * u:
+            rr = (3 + 2 * (1 - p)) * u
+            ld.ellipse((bxx - rr, byy - rr, bxx + rr, byy + rr), outline=mixc(col, (255, 255, 255), .75), width=max(1, int(2 * u)))
+    lay.putalpha(mask.point(lambda v: int(v * alpha / 255)))
+    img.paste(lay, (x0, y0), lay)
+
+
+def _bez(p0, pc, p1, k):
+    a = (1 - k) ** 2
+    b = 2 * k * (1 - k)
+    e = k * k
+    return (a * p0[0] + b * pc[0] + e * p1[0], a * p0[1] + b * pc[1] + e * p1[1])
+
+
+def frame_lab(t, c, segs, total, bg, w, h):
+    u = w / 1080
+    img = bg.copy()
+    d = ImageDraw.Draw(img)
+    final = tuple(c["rgb"])
+    keys = list(c["paint_keys"])
+    S = lambda x, y: (x * u, y * u)
+    cur = segs[-1]
+    for s_ in segs:
+        if s_[2] <= t < s_[2] + s_[3]:
+            cur = s_
+            break
+    kind, key, t0, dur = cur
+    lt = t - t0
+    mix_t0 = next(s_[2] for s_ in segs if s_[0] == "mix")
+    mix_lt = t - mix_t0
+    gy = 1625 * u
+    cx_s = 502 * u
+    us = u * 1.0
+
+    # ---- level toples & botol
+    def jar_fill0(k):
+        return 0.18 + 0.72 * c["paint"][k] / 100
+
+    def jar_level(k):
+        for s_ in segs:
+            if s_[0] == "ling" and s_[1] == k:
+                f = jar_fill0(k) * ease_io(clamp((t - (s_[2] + 1.8)) / 1.3))
+                return f * (1 - clamp((t - mix_t0 - 0.4) / 4.0))
+        return 0.0
+
+    acc_w, acc_col = 0.0, [0.0, 0.0, 0.0]
+    for k in keys:
+        pr = clamp((t - mix_t0 - 1.4) / 4.0)
+        acc_w += c["paint"][k] * pr
+        for i in range(3):
+            acc_col[i] += PAINT[k][i] * c["paint"][k] * pr
+    fb = clamp(acc_w / 100.0)
+    liquid = tuple(int(v / acc_w) for v in acc_col) if acc_w > 0 else final
+    liquid = mixc(liquid, final, clamp((t - mix_t0 - 4.4) / 1.4))
+    if kind in ("reveal", "cta"):
+        fb, liquid = 1.0, final
+
+    # ---- pose slime
+    q = 0.05 * math.sin(t * 4)
+    mood, jump, scale_in = "smile", 0.0, 1.0
+    target, glow = None, 0.0
+    orb = None
+    ball = None   # (key, pos, radius)
+    orb_pos = (cx_s, 1000 * u)
+    if kind == "intro":
+        scale_in = ease_out_back((t - 0.1) / 0.7)
+        mood = "grin" if t > 0.8 else "smile"
+        so = ease_out_back((t - 0.9) / 0.7)
+        fade = 1 - ease_io((t - 2.8) / 0.5)
+        orb = (orb_pos[0], orb_pos[1] - 30 * u * (1 - fade), 78 * u * clamp(so, 0, 1.15) * (0.4 + 0.6 * fade), final, fade)
+        target, glow = (orb_pos if t > 1.5 else (cx_s + 240 * u, 1150 * u)), (fade if t > 1.5 else 0.0)
+    elif kind == "ling":
+        j = min(keys.index(key), 3)
+        mouth = (JARS_X[j] * u, 1222 * u)
+        target = mouth
+        glow = 1.0 if lt < 1.9 else clamp(1 - (lt - 1.9) / 0.5)
+        mood = "grin" if lt < 1.7 else "o"
+    elif kind == "mix":
+        target = (cx_s + 300 * u, (1010 + 40 * math.sin(lt * 3)) * u)
+        glow, mood = 1.0 if mix_lt < 5.4 else clamp(1 - (mix_lt - 5.4) / 0.6), "focus"
+        q += 0.03 * math.sin(lt * 7)
+    elif kind == "reveal":
+        jump = abs(math.sin(lt * 6.5)) * 150 * u * (1 if lt > 0.3 else lt / 0.3)
+        q += 0.1 * (1 - abs(math.sin(lt * 6.5)))
+        mood, glow = "happy", 1.0
+        target = (cx_s + 260 * u, 1080 * u)
+    elif kind == "cta":
+        jump = abs(math.sin(lt * 5)) * 30 * u
+        mood = "grin"
+        target = (cx_s + 260 * u, 1100 * u + math.sin(lt * 8) * 30 * u)
+
+    # ---- judul + rumus
+    title = f"How to Make {c['label'].upper()}" if kind != "cta" else "Did you like it?"
+    ts = ease_out_back((t - 0.2) / 0.5)
+    stext(d, (w / 2, h * 0.075), title, 70 * u * clamp(ts, 0, 1.1), stroke=7 * u)
+    stext(d, (w / 2, h * 0.118), "magic color mixing", 38 * u, fill=(235, 225, 245), stroke=5 * u)
+    items = [(s_[1], clamp((t - s_[2] - 1.7) / 0.35)) for s_ in segs if s_[0] == "ling" and t >= s_[2] + 1.7]
+    if items:
+        f0 = _font(44 * u)
+        full = [f0.getlength(f"{c['paint'][k]}% {NAMES[k]}") + 46 * u for k in keys]
+        n_all = len(keys)
+        sc_ch = min(1.0, 0.94 * w / (sum(full) + 54 * u * (n_all - 1)))   # muat di layar untuk 3-4 bahan
+        f = _font(44 * u * sc_ch)
+        widths = [f.getlength(f"{c['paint'][k]}% {NAMES[k]}") + 46 * u * sc_ch for k, _ in items]
+        plus = 54 * u * sc_ch
+        x = w / 2 - (sum(widths) + plus * (len(items) - 1)) / 2
+        yy = h * 0.19
+        for idx, ((k, a), wd) in enumerate(zip(items, widths)):
+            chip(d, x + wd / 2, yy + (1 - ease_out_back(a)) * 40 * u, f"{c['paint'][k]}% {NAMES[k]}", PAINT[k], u * sc_ch)
+            x += wd
+            if idx < len(items) - 1:
+                stext(d, (x + plus / 2, yy), "+", 56 * u * sc_ch, fill=(255, 255, 255), stroke=5 * u)
+                x += plus
+    if kind in ("reveal", "cta"):
+        a = ease_out_back(lt / 0.5) if kind == "reveal" else 1.0
+        stext(d, (w / 2, h * 0.265), f"= {c['label'].upper()}", 78 * u * clamp(a, 0, 1.15), fill=mixc(final, (255, 255, 255), .5) if lum(final) < 120 else final,
+              stroke=8 * u)
+        if kind == "reveal":
+            stext(d, (w / 2, h * 0.305), c["hex"], 40 * u, fill=(235, 225, 245), stroke=5 * u)
+
+    # ---- toples kanan
+    for i, k in enumerate(keys[:4]):
+        cxj = JARS_X[i] * u
+        lvl = jar_level(k)
+        if lvl > 0.005:
+            poly = _rb_poly(cxj, JAR_TOP * u, JAR_BASE * u, JAR_HW * u, 22 * u)
+            fill_liquid(img, poly, (JAR_BASE - lvl * JAR_FMAX) * u, PAINT[k], t, u)
+        d = ImageDraw.Draw(img)
+        done = any(s_[0] == "ling" and s_[1] == k and t >= s_[2] + 1.9 for s_ in segs)
+        if done:
+            a = ease_out_back((t - next(s_[2] for s_ in segs if s_[0] == "ling" and s_[1] == k) - 1.9) / 0.4)
+            lsz = 28 if len(keys) <= 2 else 20
+            f_ = _font(lsz * u * clamp(a, 0, 1.1))
+            pw = f_.getlength(NAMES[k]) + (30 if len(keys) <= 2 else 18) * u
+            py = (JAR_TOP - 40) * u
+            d.rounded_rectangle((cxj - pw / 2, py - 22 * u + 4 * u, cxj + pw / 2, py + 22 * u + 4 * u), radius=int(22 * u), fill=INK)
+            d.rounded_rectangle((cxj - pw / 2, py - 22 * u, cxj + pw / 2, py + 22 * u), radius=int(22 * u), fill=PAINT[k])
+            stext(d, (cxj, py), NAMES[k], lsz * u * clamp(a, 0, 1.1), fill=(255, 255, 255) if lum(PAINT[k]) < 170 else INK)
+    # ---- botol kiri
+    if fb > 0.004:
+        poly = [(x * u, y * u) for x, y in _bottle_poly(BOT_X)]
+        fill_liquid(img, poly, (BOT_BASE - fb * BOT_FMAX) * u, liquid, t, u)
+        d = ImageDraw.Draw(img)
+    if kind == "mix" or kind in ("reveal", "cta"):
+        pulse = 0.5 + 0.5 * math.sin(t * 5)
+        a_ = 0.0
+        if kind == "mix":
+            a_ = 0.25 + 0.45 * clamp(mix_lt / 5.0)
+        elif kind == "reveal":
+            a_ = 0.75 + 0.2 * pulse
+        else:
+            a_ = 0.45
+        glow_spot(img, BOT_X * u, 1420 * u, 150 * u, liquid, int(150 * a_))
+        d = ImageDraw.Draw(img)
+
+    # ---- slime
+    sc = clamp(scale_in, 0, 1.15)
+    gys = gy - jump
+    side = 1 if (target is None or target[0] >= cx_s) else -1
+    add_shadow(img, cx_s, gy + 8 * u, 140 * us * sc * (1 - jump / (900 * u)), 24 * us * sc, 120 - int(50 * jump / (150 * u)))
+    d = ImageDraw.Draw(img)
+    cyb, top, Wb = slime_body(d, cx_s, gys, us * sc, q, mood, t, final, look=0.6 * side, img=img)
+    d = ImageDraw.Draw(img)
+    wand_base = hand_pos(cx_s, gys, us * sc, q, side, t)
+    tip = None
+    if sc > 0.3:
+        tip = draw_wand(d, wand_base, target or (cx_s + 200 * u, gys - 400 * u), us * sc, t, glow)
+        glow_spot(img, tip[0], tip[1], (34 + 26 * glow) * u, (150, 240, 255), 110 + int(90 * glow))
+        d = ImageDraw.Draw(img)
+    if tip and target and glow > 0.05 and kind in ("intro", "mix"):
+        beam(d, tip, target, t, u, n=8)
+    if kind == "intro" and t < 1.4:
+        rnd = random.Random(5)
+        for i in range(14):
+            a = rnd.random() * 6.28
+            r_ = (60 + 220 * ease_io(t / 1.1)) * u * (0.5 + rnd.random())
+            star(d, cx_s + math.cos(a) * r_, gy - 150 * us + math.sin(a) * r_ * .7, 10 * u * clamp(1 - t / 1.3), CONFETTI[i % 6], a)
+    if orb and orb[2] > 3:
+        draw_orb(img, orb[0], orb[1], orb[2], orb[3], t, orb[4])
+        d = ImageDraw.Draw(img)
+
+    # ---- bola warna: dari ujung tongkat terbang ke toples
+    if kind == "ling" and tip:
+        col = PAINT[key]
+        j = min(keys.index(key), 3)
+        mouth = (JARS_X[j] * u, 1222 * u)
+        if lt < 0.6:
+            pos, r_ = tip, 26 * u * ease_out_back(lt / 0.6)
+        elif lt < 1.7:
+            k_ = ease_io((lt - 0.6) / 1.1)
+            pos = (lerp(tip[0], mouth[0], k_), lerp(tip[1], mouth[1], k_) - math.sin(math.pi * k_) * 170 * u)
+            r_ = 26 * u * (1 - 0.2 * k_)
+            for tr in range(1, 5):  # jejak bintang
+                kk = max(0.0, k_ - tr * 0.05)
+                px_ = (lerp(tip[0], mouth[0], kk), lerp(tip[1], mouth[1], kk) - math.sin(math.pi * kk) * 170 * u)
+                star(d, px_[0], px_[1], (10 - tr) * u, mixc(col, (255, 255, 255), .5), tr)
+        elif lt < 1.95:
+            k_ = (lt - 1.7) / 0.25
+            pos, r_ = (mouth[0], mouth[1] + 50 * u * k_), 20 * u * (1 - k_)
+        else:
+            pos, r_ = mouth, 0
+        if r_ > 2:
+            glow_spot(img, pos[0], pos[1], r_ * 2.2, col, 140)
+            d = ImageDraw.Draw(img)
+            d.ellipse((pos[0] - r_, pos[1] - r_, pos[0] + r_, pos[1] + r_), fill=col, outline=(255, 255, 255), width=max(2, int(4 * u)))
+            d.ellipse((pos[0] - r_ * .5, pos[1] - r_ * .6, pos[0] - r_ * .1, pos[1] - r_ * .2), fill=(255, 255, 255))
+        if 1.8 <= lt < 2.6:  # percikan di mulut toples
+            rnd = random.Random(int(t * 12))
+            for _ in range(6):
+                a_ = rnd.uniform(0, 6.28)
+                rr_ = rnd.uniform(10, 46) * u * (lt - 1.7)
+                star(d, mouth[0] + math.cos(a_) * rr_, mouth[1] + math.sin(a_) * rr_ * .6, 8 * u, mixc(col, (255, 255, 255), .4), a_)
+
+    # ---- aliran warna: toples -> botol kiri
+    if kind == "mix":
+        dst = (BOT_X * u, 1292 * u)
+        for i, k in enumerate(keys[:4]):
+            src = (JARS_X[i] * u, 1222 * u)
+            ctl = ((src[0] + dst[0]) / 2, 790 * u)
+            nP = max(5, int(c["paint"][k] / 100 * 30))
+            for m_ in range(nP):
+                age = t - (mix_t0 + 0.4 + (m_ + 0.5) / nP * 4.0)
+                if 0 <= age <= 1.15:
+                    k_ = ease_io(age / 1.15) if False else age / 1.15
+                    p = _bez(src, ctl, dst, k_)
+                    r_ = (9 + 4 * math.sin(k_ * math.pi)) * u
+                    glow_spot(img, p[0], p[1], r_ * 2.0, PAINT[k], 150)
+                    d = ImageDraw.Draw(img)
+                    d.ellipse((p[0] - r_, p[1] - r_, p[0] + r_, p[1] + r_), fill=PAINT[k], outline=(255, 255, 255), width=max(2, int(3 * u)))
+                    for tr in (1, 2):
+                        pp = _bez(src, ctl, dst, max(0.0, k_ - tr * 0.045))
+                        star(d, pp[0], pp[1], (6 - tr) * u, mixc(PAINT[k], (255, 255, 255), .55), tr)
+        if mix_lt > 1.3:  # kilau di atas botol
+            for i in range(6):
+                a_ = t * 2 + i
+                star(d, (BOT_X + math.cos(a_) * 60) * u, (1270 - 24 * math.sin(a_ * 1.3) - i * 8) * u, 8 * u * (0.6 + 0.4 * math.sin(t * 6 + i)),
+                     (255, 245, 200), i)
+    if kind == "reveal":
+        rnd = random.Random(9)
+        for i in range(16):
+            ph = (lt * 0.7 + i / 16) % 1.0
+            star(d, (BOT_X + rnd.uniform(-70, 70)) * u, (1300 - ph * 280) * u, 10 * u * (1 - ph), CONFETTI[i % 6], ph * 6)
+
+    # ---- confetti, CTA, caption
+    if kind == "reveal" or (kind == "cta" and lt < 1.2):
+        tt = (t - segs[-2][2]) if kind == "reveal" else (T_REVEAL + lt)
+        rnd = random.Random(3)
+        for i in range(70):
+            x0 = rnd.random() * w
+            sp_ = (260 + rnd.random() * 380) * u
+            y = (-200 * u + sp_ * tt + rnd.random() * 300 * u) % (h * 1.05)
+            sz = (10 + rnd.random() * 14) * u
+            xx = x0 + math.sin(tt * 3 + i) * 30 * u
+            if i % 2:
+                d.rectangle((xx, y, xx + sz, y + sz * .6), fill=CONFETTI[i % 6])
+            else:
+                d.ellipse((xx, y, xx + sz, y + sz), fill=CONFETTI[i % 6])
+    if kind == "cta":
+        row_y = h * 0.36
+        for i, (lab, fn, colr) in enumerate((("LIKE", draw_heart, (240, 70, 90)), ("SUBSCRIBE", draw_bell, (255, 170, 30)),
+                                              ("COMMENT", draw_bubble, (70, 140, 250)))):
+            cx_ = w * (0.2 + 0.3 * i)
+            pulse = 1 + 0.16 * max(0.0, math.sin((lt - i * 0.7) * 5)) if lt > i * 0.7 else 1
+            ap = clamp(ease_out_back((lt - i * 0.25) / 0.4), 0, 1.2)
+            R = 88 * u * clamp(ap, 0, 1)
+            d.ellipse((cx_ - R, row_y - R + 6 * u, cx_ + R, row_y + R + 6 * u), fill=INK)
+            d.ellipse((cx_ - R, row_y - R, cx_ + R, row_y + R), fill=(255, 255, 255))
+            fn(d, cx_, row_y, 62 * u * pulse * ap * .85, colr)
+            stext(d, (cx_, row_y + 118 * u), lab, 38 * u * clamp(ap, 0, 1), fill=(255, 255, 255), stroke=6 * u)
+    if kind == "ling":
+        cap = f"Summon the {key} magic!" if lt < 1.8 else f"Fill the jar: {c['paint'][key]}% {key}"
+    else:
+        cap = {"intro": f"Let's make {c['label']} together!", "mix": "Mix them in the bottle...",
+               "reveal": f"Ta-da! {c['label']}!", "cta": "Which color next? Comment!"}[kind]
+    stext(d, (w / 2, h * 0.925), cap, 56 * u, stroke=7 * u)
+    return img
+
+
 # ------------------------------------------------------------------ audio (sintetis)
 def _env(n, a=0.005, r=0.05):
     e = np.ones(n)
@@ -1194,6 +1550,19 @@ def build_audio(c, segs, total, path):
             put(sfx_glug(rng, 1.3), t0 + 2.4)
             put(sfx_whoosh(rng, 1.1), t0 + 4.2)
             put(sfx_pop(rng) * .6, t0 + 5.35)
+        elif kind == "ling":
+            put(sfx_sparkle(rng, .7), t0 + .1)
+            put(sfx_whoosh(rng, 1.0), t0 + .65)
+            put(sfx_glug(rng, 1.2), t0 + 1.75)
+            put(sfx_pop(rng) * .6, t0 + 1.9)
+        elif kind == "mix":
+            put(sfx_sparkle(rng, .8), t0 + .2)
+            for k_ in range(3):
+                put(sfx_whoosh(rng, 1.2), t0 + .5 + k_ * 1.4)
+            put(sfx_glug(rng, 2.0), t0 + 1.6)
+            put(sfx_glug(rng, 1.8), t0 + 3.4)
+            put(sfx_swish(rng, 2.0), t0 + 3.6)
+            put(sfx_chime([659.25, 880.0, 1046.5]), t0 + 5.2)
         elif kind == "stir":
             put(sfx_sparkle(rng, .7), t0)
             put(sfx_swish(rng, 2.2), t0 + .9)
@@ -1215,7 +1584,8 @@ def build_audio(c, segs, total, path):
 
 # ------------------------------------------------------------------ render
 def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None):
-    segs, total = timeline(c)
+    tl, fr = (timeline_lab, frame_lab) if bg_image else (timeline, frame)
+    segs, total = tl(c)
     bg = make_bg(c, w, h, bg_image=bg_image)
     n = int(total * FPS)
     tmp = out_path + ".wav"
@@ -1231,7 +1601,7 @@ def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None):
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     try:
         for i in range(n):
-            p.stdin.write(frame(i / FPS, c, segs, total, bg, w, h).tobytes())
+            p.stdin.write(fr(i / FPS, c, segs, total, bg, w, h).tobytes())
     finally:
         p.stdin.close()
         p.wait()
@@ -1242,14 +1612,20 @@ def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None):
 
 def sample_frames(c, outdir, times, w=540, h=960, bg_image=None):
     os.makedirs(outdir, exist_ok=True)
-    segs, total = timeline(c)
+    tl, fr = (timeline_lab, frame_lab) if bg_image else (timeline, frame)
+    segs, total = tl(c)
     bg = make_bg(c, w, h, bg_image=bg_image)
     for t in times:
-        frame(t, c, segs, total, bg, w, h).save(os.path.join(outdir, f"s_{t:05.2f}.png"))
+        fr(t, c, segs, total, bg, w, h).save(os.path.join(outdir, f"s_{t:05.2f}.png"))
+
+
+DEFAULT_BG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "lab_bg.png")
+if not os.path.exists(DEFAULT_BG):
+    DEFAULT_BG = None
 
 
 if __name__ == "__main__":
     label, spoken, rgb = colormix.parse_color(sys.argv[1] if len(sys.argv) > 1 else "orange")
     comp = colormix.composition(label, spoken, rgb)
     print("durasi", render(comp, sys.argv[2] if len(sys.argv) > 2 else "slime_sample.mp4",
-                            bg_image=sys.argv[3] if len(sys.argv) > 3 else os.environ.get("SLIME_BG")))
+                            bg_image=(sys.argv[3] if len(sys.argv) > 3 else os.environ.get("SLIME_BG") or DEFAULT_BG)))
