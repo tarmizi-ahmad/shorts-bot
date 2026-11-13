@@ -1359,7 +1359,11 @@ def frame_lab(t, c, segs, total, bg, w, h):
     if L['behind']:
         for jr in sm:
             box = (int((jr['cx'] - jr['hw'] - 6) * u), int((jr['top'] - 8) * u), int((jr['cx'] + jr['hw'] + 6) * u), int((jr['base'] + 6) * u))
-            img.paste(bg.crop(box), box[:2])
+            bw_, bh_ = box[2] - box[0], box[3] - box[1]
+            m_ = Image.new("L", (bw_, bh_), 0)
+            ImageDraw.Draw(m_).rounded_rectangle((6 * u, 6 * u, bw_ - 6 * u, bh_ - 6 * u), radius=int(16 * u), fill=255)
+            m_ = m_.filter(ImageFilter.GaussianBlur(5 * u))
+            img.paste(bg.crop(box), box[:2], m_)
         d = ImageDraw.Draw(img)
     for i, k in enumerate(keys[:5]):
         jr = sm[slots[i]]
