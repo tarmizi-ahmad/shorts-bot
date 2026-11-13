@@ -16,6 +16,9 @@
     "schedule_times": ["06:30"],
     "schedule_tz": "Asia/Jakarta"
   },
+  "slime_mix": {
+    "max_per_run": 1
+  },
   "profiles": [
     {
       "id": "history_fact",
