@@ -1104,7 +1104,7 @@ def _mk_lab2():
         smalls=[dict(cx=a, top=b, base=c_, hw=d_) for a, b, c_, d_ in sm],
         slots=lambda n: {1: [2], 2: [1, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4]}.get(n, [0, 1, 2, 3, 4][:n]),
         big=dict(poly=lambda: _rb_poly(763, 1240, 1536, 88, 38), base=1536, fmax=232, entry=(763, 1232), glow=(763, 1420, 190), ry=22),
-        slime=dict(cx=500, gy=1514, us=0.92), orb=(500, 1010), ctl_y=930, label="below", behind=True,
+        slime=dict(cx=480, gy=1532, us=1.0), orb=(500, 1010), ctl_y=930, label="below", behind=True,
         mix_target=(763, 1200), res="jar")
 
 
