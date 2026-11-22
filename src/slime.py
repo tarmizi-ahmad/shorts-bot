@@ -123,7 +123,7 @@ def draw_bubble(d, cx, cy, r, fill):
         d.ellipse((cx + k * r * .42 - r * .1, cy - r * .3, cx + k * r * .42 + r * .1, cy - r * .1), fill=(255, 255, 255))
 
 
-LAB2_DY = -180   # lab2: adegan dinaikkan agar 5 toples kecil tidak tertutup UI Shorts (nama channel/judul)
+LAB2_DY = -180   # lab2: gambar assets/lab_bg2.png SUDAH digeser 180px ke atas (di file-nya) agar 5 toples tidak tertutup UI Shorts; koordinat layout mengikuti
 HORIZON = 0.60  # garis pertemuan dinding & lantai (fraksi tinggi)
 
 
@@ -134,15 +134,6 @@ def image_bg(path, w, h):
     im = im.resize((max(w, int(im.width * k + .5)), max(h, int(im.height * k + .5))), Image.LANCZOS)
     x0, y0 = (im.width - w) // 2, (im.height - h) // 2
     bg = im.crop((x0, y0, x0 + w, y0 + h))
-    if "lab_bg2" in os.path.basename(str(path)):
-        sh = int(round(-LAB2_DY * h / 1920))      # geser gambar ke atas; bawahnya diisi pantulan kayu yang digelapkan
-        if sh > 0:
-            ext = bg.crop((0, h - sh, w, h)).transpose(Image.FLIP_TOP_BOTTOM).filter(ImageFilter.GaussianBlur(3))
-            ext = Image.blend(ext, Image.new("RGB", ext.size, (18, 8, 4)), 0.35)
-            nb = Image.new("RGB", (w, h))
-            nb.paste(bg.crop((0, sh, w, h)), (0, 0))
-            nb.paste(ext, (0, h - sh))
-            bg = nb
     sc = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     sd = ImageDraw.Draw(sc)
     for y in range(int(h * 0.26)):
