@@ -1318,6 +1318,112 @@ def _bez(p0, pc, p1, k):
     return (a * p0[0] + b * pc[0] + e * p1[0], a * p0[1] + b * pc[1] + e * p1[1])
 
 
+# ================================================================== EFEK LATAR BERGERAK (lab2)
+# koordinat ruang 1080 x 1920 pada gambar assets/lab_bg2.png (sudah digeser). Semua efek tanpa-state: fungsi dari waktu t.
+BG_FX = True
+_GL, _PF = {}, {}
+
+
+def _hash(i, k=0):
+    v = math.sin(i * 12.9898 + k * 78.233) * 43758.5453
+    return v - math.floor(v)
+
+
+def _glow_sprite(r, col):
+    key = (r, col)
+    if key not in _GL:
+        n = 2 * r
+        yy, xx = np.mgrid[0:n, 0:n]
+        a = np.exp(-(((xx - r + .5) ** 2 + (yy - r + .5) ** 2) / (r * r)) * 3.2)
+        arr = (a[..., None] * np.array(col, dtype=np.float64)[None, None, :]).clip(0, 255).astype(np.uint8)
+        _GL[key] = Image.fromarray(arr, "RGB")
+    return _GL[key]
+
+
+def _add_glow(img, cx, cy, r, col, k):
+    """Cahaya aditif (screen-ish): k = intensitas 0..1."""
+    r = max(2, int(r))
+    if k <= 0.01:
+        return
+    sp = _glow_sprite(r, col)
+    k = min(1.0, k)
+    sp = sp.point([int(i * k) for i in range(256)] * 3)
+    x0, y0 = int(cx - r), int(cy - r)
+    bx0, by0, bx1, by1 = max(0, x0), max(0, y0), min(img.width, x0 + 2 * r), min(img.height, y0 + 2 * r)
+    if bx1 <= bx0 or by1 <= by0:
+        return
+    sub = sp.crop((bx0 - x0, by0 - y0, bx1 - x0, by1 - y0))
+    img.paste(ImageChops.add(img.crop((bx0, by0, bx1, by1)), sub), (bx0, by0))
+
+
+def _puff(r):
+    if r not in _PF:
+        n = 2 * r
+        yy, xx = np.mgrid[0:n, 0:n]
+        a = np.exp(-(((xx - r + .5) ** 2 + (yy - r + .5) ** 2) / (r * r)) * 2.6)
+        _PF[r] = Image.fromarray((a * 255).astype(np.uint8), "L")
+    return _PF[r]
+
+
+def _flick(t, i, fast=True):
+    if fast:
+        v = 0.78 + 0.22 * math.sin(t * 7.3 + i * 2.1) * math.sin(t * 11.7 + i * 5.3) + 0.10 * math.sin(t * 23.0 + i * 1.7)
+    else:
+        v = 0.88 + 0.10 * math.sin(t * 2.1 + i) + 0.05 * math.sin(t * 5.3 + i * 3.0)
+    return max(0.35, min(1.1, v))
+
+
+FX_LANTERNS = [(687, 215, 175, (255, 165, 60), 0.55), (970, 305, 115, (255, 165, 60), 0.5), (50, 390, 75, (210, 90, 255), 0.35)]
+FX_CANDLES = [(53, 548), (457, 538), (916, 650), (963, 752), (184, 1015), (515, 1022)]
+FX_BOTTLES = [(829, 429, (255, 230, 60)), (875, 424, (255, 80, 130)), (780, 440, (255, 190, 60)), (524, 496, (80, 255, 120)),
+              (557, 511, (255, 70, 70)), (763, 531, (90, 255, 120)), (797, 536, (200, 255, 80)), (837, 531, (255, 70, 70)),
+              (875, 527, (255, 70, 90)), (724, 607, (170, 90, 255)), (749, 607, (255, 90, 220)), (800, 609, (255, 80, 80)),
+              (511, 593, (255, 170, 60)), (540, 593, (255, 110, 200)), (576, 597, (255, 160, 50)), (595, 660, (90, 255, 120)),
+              (527, 677, (170, 90, 255)), (549, 773, (200, 100, 255)), (576, 757, (80, 180, 255)), (857, 673, (255, 170, 50)),
+              (825, 680, (255, 220, 70)), (67, 843, (200, 255, 80)), (103, 877, (255, 70, 70)), (33, 867, (255, 160, 50)),
+              (197, 771, (255, 160, 50)), (240, 763, (255, 190, 80)), (1053, 800, (90, 255, 120))]
+
+
+def bg_fx(img, t, u):
+    """1 kedip lampu/lilin, 2 asap kuali, 3 debu cahaya, 4 denyut cahaya ramuan. Digambar di atas latar, sebelum karakter."""
+    S = lambda v: v * u
+    # 1) lentera & lilin berkedip
+    for i, (x, y, r, col, k) in enumerate(FX_LANTERNS):
+        _add_glow(img, S(x), S(y), S(r), col, k * _flick(t, i, fast=False))
+    for i, (x, y) in enumerate(FX_CANDLES):
+        f = _flick(t, i + 3)
+        _add_glow(img, S(x), S(y), S(62), (255, 175, 70), 0.55 * f)
+        _add_glow(img, S(x), S(y - 6), S(20), (255, 235, 170), 0.55 * f)
+    # api & kuali
+    _add_glow(img, S(353), S(1060), S(185), (255, 110, 25), 0.50 * _flick(t, 40))
+    _add_glow(img, S(353), S(835), S(165), (190, 255, 90), 0.30 + 0.12 * math.sin(t * 2.6))
+    # 4) cahaya ramuan berdenyut
+    for i, (x, y, col) in enumerate(FX_BOTTLES):
+        per = 2.4 + 2.2 * _hash(i, 3)
+        ph = 0.5 + 0.5 * math.sin(2 * math.pi * t / per + i * 1.9)
+        _add_glow(img, S(x), S(y), S(40), col, 0.10 + 0.34 * ph * ph)
+    _add_glow(img, S(950), S(1180), S(135), (255, 150, 40), 0.28 + 0.16 * math.sin(t * 1.7))
+    # 2) asap kuali naik
+    N, P = 9, 6.5
+    for i in range(N):
+        tl = ((t + i * P / N) % P) / P
+        r = int(S(34 + 70 * tl))
+        x = 353 + 38 * math.sin(tl * 5.5 + i * 1.3) + 28 * tl
+        y = 838 - 400 * tl
+        a = math.sin(math.pi * tl) ** 1.3 * 0.33
+        m = _puff(max(2, r)).point([int(v * a) for v in range(256)])
+        img.paste(Image.new("RGB", m.size, (236, 228, 240)), (int(S(x) - r), int(S(y) - r)), m)
+    # 3) debu cahaya / kunang-kunang
+    for i in range(34):
+        bx = _hash(i, 1) * 1080
+        yb = 1300 - ((_hash(i, 2) * 1100 + t * (9 + 10 * _hash(i, 4))) % 1100)
+        x = (bx + 45 * math.sin(t * 0.45 + i) + t * 5) % 1080
+        tw = 0.5 + 0.5 * math.sin(t * (1.2 + _hash(i, 5)) + i * 1.7)
+        rr = 9 + 9 * _hash(i, 6)
+        _add_glow(img, S(x), S(yb), S(rr), (255, 214, 120), 0.18 + 0.55 * tw)
+        _add_glow(img, S(x), S(yb), S(3), (255, 250, 220), 0.35 + 0.6 * tw)
+
+
 def frame_lab(t, c, segs, total, bg, w, h):
     u = w / 1080
     if not LAYOUTS:
@@ -1328,6 +1434,8 @@ def frame_lab(t, c, segs, total, bg, w, h):
     big = L['big']
     dy = L['slime']['gy'] - 1625
     img = bg.copy()
+    if BG_FX and L.get('behind'):
+        bg_fx(img, t, u)
     d = ImageDraw.Draw(img)
     final = tuple(c["rgb"])
     keys = list(c["paint_keys"])
