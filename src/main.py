@@ -4,11 +4,12 @@ import json
 import os
 import shutil
 import re
+import subprocess
 import sys
 import traceback
 from zoneinfo import ZoneInfo
 
-from . import colorfact, colorlong, colormix, colorvs, db, history, images, mascot, notify, script_gen, slime, trends, tts, upload_facebook, upload_youtube, video
+from . import colorfact, colorlong, colormix, colorvs, db, history, images, mascot, notify, script_gen, slime, slime_i18n, trends, tts, upload_facebook, upload_youtube, video
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "output")
@@ -224,7 +225,8 @@ def _manual_ref(pid: str, tid: str, data: dict, final: str) -> None:
            f"where not exists (select 1 from posts where country = 'COLOR' and topic_id = {q(tid)});")
     tags = ", ".join(data.get("tags", []))
     src = f"Artikel sumber: {data['source']}\n\n" if data.get("source") else ""
-    block = (f"## {tid}\n\nVideo: {final}\n\n{src}### Judul\n```\n{data['title']} #shorts\n```\n\n"
+    sfx = " #shorts" if data.get("shorts", True) else ""
+    block = (f"## {tid}\n\nVideo: {final}\n\n{src}### Judul\n```\n{data['title']}{sfx}\n```\n\n"
              f"### Deskripsi\n```\n{data['description']}\n```\n\n### Tag\n```\n{tags}\n```\n\n"
              f"### SQL (jalankan SETELAH video diupload manual)\n```sql\n{sql}\n```\n\n")
     print("\n" + block)
@@ -579,6 +581,18 @@ def _process_slime(item: str, ccfg: dict, used: set) -> str:
     shutil.rmtree(os.path.join(out, "vo"), ignore_errors=True)
     print(f"[{pid}] Video selesai ({dur:.1f} detik, {'dengan narasi' if narr else 'tanpa narasi'}): {final}")
 
+    langs = _slime_langs(ccfg) if narr else []   # subtitle hanya bila ada narasi
+    srts = _slime_subtitles(c, out, langs)
+    loc = {}
+    for lg in langs:
+        lm = slime_i18n.localized(c, lg)
+        if lm:
+            loc[lg] = {"title": lm[0], "description": lm[1]}
+    if loc:
+        data["localizations"], data["default_language"] = loc, "en"
+    if srts:
+        print(f"[{pid}] Subtitle dibuat: {', '.join(srts)} (berkas subtitle_<bahasa>.srt di {out})")
+
     if os.environ.get("UPLOAD_YOUTUBE") == "0":
         print(f"[{pid}] 🧪 DRY-RUN: upload dilewati. Video: {final}")
         _manual_ref(pid, tid, data, final)
@@ -594,7 +608,52 @@ def _process_slime(item: str, ccfg: dict, used: set) -> str:
         db.log_post(ccfg["log_country"], tid, data["title"], vid)
     except Exception as e:  # noqa: BLE001
         print(f"[{pid}] ⚠️ Gagal mencatat ke database (video tetap terupload): {str(e)[:150]}")
+    _upload_slime_captions(pid, vid, c, srts, ccfg)
     return f"[{pid}] https://youtube.com/shorts/{vid} — {data['title']} ({'tayang ' + slot[1] if slot else 'privacy: ' + ccfg['privacy']})"
+
+
+LANG_NAME = {"en": "English", "id": "Indonesian", "es": "Spanish", "pt": "Portuguese", "fr": "French", "de": "German",
+             "hi": "Hindi", "ja": "Japanese", "ko": "Korean", "ar": "Arabic", "tr": "Turkish"}
+
+
+def _slime_langs(ccfg: dict) -> list:
+    """Bahasa subtitle/judul dari config "caption_langs" (default id, es, pt). [] = tanpa subtitle. Tiap track memakai sekitar 400 unit kuota API."""
+    raw = ccfg.get("caption_langs", ["id", "es", "pt"]) or []
+    ok = [x for x in raw if x in slime_i18n.SUPPORTED]
+    for x in raw:
+        if x not in slime_i18n.SUPPORTED:
+            print(f"⚠️ Bahasa subtitle '{x}' belum didukung (tersedia: {', '.join(slime_i18n.SUPPORTED)}). Dilewati.")
+    return ok
+
+
+def _slime_subtitles(c: dict, out: str, langs: list) -> dict:
+    """Tulis berkas .srt per bahasa ke folder output; kembalikan {bahasa: isi srt}."""
+    cues = slime.caption_cues()
+    res = {}
+    if not cues:
+        return res
+    for lg in langs:
+        txt = slime_i18n.srt(c, cues, lg)
+        res[lg] = txt
+        with open(os.path.join(out, f"subtitle_{lg}.srt"), "w", encoding="utf-8") as f:
+            f.write(txt)
+    return res
+
+
+def _upload_slime_captions(pid: str, vid: str, c: dict, srts: dict, ccfg: dict) -> None:
+    """Unggah track subtitle. Video sudah tayang/terjadwal: kegagalan di sini hanya peringatan, bukan error run."""
+    for lg, txt in srts.items():
+        try:
+            upload_youtube.upload_caption(vid, lg, txt, ccfg["token_env"], LANG_NAME.get(lg, lg))
+            print(f"[{pid}] 💬 Subtitle {lg} terpasang.")
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            print(f"[{pid}] ⚠️ Subtitle {lg} gagal: {msg[:160]}")
+            if any(k in msg for k in ("insufficientPermissions", "invalid_scope", "forbidden", "403", "quota")):
+                print(f"[{pid}] ℹ️ Token {ccfg['token_env']} belum punya izin subtitle (youtube.force-ssl) atau kuota habis. "
+                      "Buat ulang refresh token dengan scope youtube.upload DAN youtube.force-ssl. Subtitle lain dilewati; "
+                      "berkas .srt ada di folder output (artifact) untuk dipasang manual di YouTube Studio.")
+                break
 
 
 def _slime_jobs(ccfg: dict):
@@ -632,6 +691,177 @@ def _slime_jobs(ccfg: dict):
     return [(f"{ccfg['id']}:{it}", (lambda it=it: _process_slime(it, ccfg, used))) for it in items]
 
 
+# ------------------------------------------------------------------ mode slime_compilation (video panjang -> jam tayang)
+# Jam tayang dari Shorts TIDAK dihitung untuk syarat monetisasi. Kompilasi menggabungkan banyak episode slime jadi SATU video
+# berdurasi > 3 menit (vertikal > 3 menit dianggap video biasa, bukan Shorts) supaya jam tayangnya terhitung.
+def comp_cfg(cfg: dict) -> dict:
+    """Dasar sama dengan slime_mix; timpa lewat blok "slime_compilation" di config.json (episodes, fade, narration, caption_langs, ...)."""
+    return {**slime_cfg(cfg), "id": "slime_compilation", "max_per_run": 1, "episodes": 12, "fade": 0.35,
+            "min_seconds": 185, **cfg.get("slime_compilation", {})}
+
+
+def _comp_done(used: set) -> set:
+    """Warna yang sudah masuk kompilasi sebelumnya (topik 'slimecomp:orange+green+...')."""
+    done = set()
+    for t in used:
+        if t.startswith("slimecomp:"):
+            done.update(t.split(":", 1)[1].split("+"))
+    return done
+
+
+def _comp_pick(used: set, n: int) -> list:
+    """n warna (2-4 bahan) yang belum masuk kompilasi; yang sudah pernah jadi Shorts slime didahulukan."""
+    done = _comp_done(used)
+    made, fresh = [], []
+    for name in list(colormix.FRIENDLY) + list(colormix.EXTRA):
+        label, spoken, rgb = colormix.parse_color(name)
+        if colormix.topic_id(label).split(":", 1)[1] in done:
+            continue
+        if len(colormix.composition(label, spoken, rgb)["paint_keys"]) < 2:
+            continue
+        (made if _slime_topic(label) in used else fresh).append(name)
+    return (made + fresh)[:n]
+
+
+def _probe_dur(path: str) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                       capture_output=True, text=True, check=True)
+    return float(r.stdout.strip())
+
+
+def _fmt_ts(x: float) -> str:
+    x = int(x)
+    return f"{x // 3600}:{x % 3600 // 60:02d}:{x % 60:02d}" if x >= 3600 else f"{x // 60}:{x % 60:02d}"
+
+
+def _comp_meta(comps: list, chapters: list, ccfg: dict) -> dict:
+    n = len(comps)
+    names = ", ".join(c["label"] for c in comps[:3])
+    title = f"How to Mix {n} Colors \U0001F3A8 {names} & More | Slime Wizard Color Mixing"[:100]
+    lines = [f"{_fmt_ts(st)} {comps[i]['label']} ({colormix._main_parts(comps[i])})" for st, i in chapters]
+    desc = (f"Watch the little slime wizard mix {n} colors step by step! \U0001F9D9\U0001F3A8\n\nCHAPTERS\n" + "\n".join(lines) +
+            "\n\nTry it yourself with real paint and tell us what you get!\n"
+            "\U0001F449 Which color should we mix next? Comment below.\n\nSubscribe for more color recipes.\n\n"
+            "#colormixing #learncolors #artforkids #slime")
+    return {"title": title, "description": desc, "shorts": False,
+            "tags": ["color mixing", "how to mix colors", "learn colors", "color mixing for kids", "slime", "satisfying", "art for kids",
+                     "paint mixing", "color compilation"] + [c["label"].lower() for c in comps[:5]],
+            "category": ccfg["category"], "made_for_kids": bool(ccfg.get("made_for_kids", False))}
+
+
+def _process_compilation(items: list, ccfg: dict, used: set) -> str:
+    pid = ccfg["id"]
+    comps = []
+    for name in items:
+        label, spoken, rgb = colormix.parse_color(name)
+        comps.append(colormix.composition(label, spoken, rgb))
+    n = len(comps)
+    keys = [colormix.topic_id(c["label"]).split(":", 1)[1] for c in comps]
+    tid = "slimecomp:" + "+".join(keys)
+    print(f"\n{'='*60}\n\U0001F9D9 MEMULAI MODE: {pid.upper()} -> {n} episode: {', '.join(c['label'] for c in comps)}\n{'='*60}")
+    out = os.path.join(OUT_DIR, pid, f"comp_{keys[0]}_{n}")
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out, exist_ok=True)
+    narr = _slime_narration(ccfg) if slime.DEFAULT_BG else None
+    fade = float(ccfg.get("fade", 0.35))
+    eps, cues_all, durs = [], [], []
+    for i, c in enumerate(comps):
+        epd = os.path.join(out, "eps", f"ep{i + 1:02d}")
+        os.makedirs(epd, exist_ok=True)
+        f = os.path.join(epd, "final.mp4")
+        slime.render(c, f, ccfg["width"], ccfg["height"], bg_image=slime.DEFAULT_BG, narration=narr,
+                     cta=(i == n - 1), fade=fade, seed=11 + i)       # ajakan subscribe hanya di episode terakhir
+        shutil.rmtree(os.path.join(epd, "vo"), ignore_errors=True)
+        cues_all.append(list(slime.caption_cues()))
+        durs.append(_probe_dur(f))
+        eps.append(f)
+        print(f"[{pid}] Episode {i + 1}/{n} {c['label']}: {durs[-1]:.1f} detik")
+
+    starts, t = [], 0.0
+    for d in durs:
+        starts.append(t)
+        t += d
+    total = t
+    final = os.path.join(out, "final.mp4")
+    lst = os.path.join(out, "list.txt")
+    with open(lst, "w", encoding="utf-8") as fh:
+        fh.write("".join(f"file '{os.path.abspath(f)}'\n" for f in eps))
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", final], check=True)
+    shutil.rmtree(os.path.join(out, "eps"), ignore_errors=True)
+    os.remove(lst)
+    real = _probe_dur(final)
+    print(f"[{pid}] Kompilasi selesai: {real:.1f} detik ({_fmt_ts(real)}), {n} episode -> {final}")
+    need = float(ccfg.get("min_seconds", 185))
+    short_warn = real < need
+    if short_warn:
+        print(f"[{pid}] ⚠️ Durasi {real:.0f} detik < {need:.0f}: vertikal di bawah 3 menit dianggap SHORTS (jam tayang tidak terhitung). Tambah episode.")
+
+    chapters = [(starts[i], i) for i in range(n)]
+    data = _comp_meta(comps, chapters, ccfg)
+    langs = _slime_langs(ccfg) if narr else []
+    srts, loc = {}, {}
+    items_srt = [(comps[i], cues_all[i], starts[i]) for i in range(n)]
+    for lg in langs:
+        txt = slime_i18n.srt_multi(items_srt, lg)
+        srts[lg] = txt
+        with open(os.path.join(out, f"subtitle_{lg}.srt"), "w", encoding="utf-8") as fh:
+            fh.write(txt)
+        lm = slime_i18n.localized_comp(comps, chapters, lg)
+        if lm:
+            loc[lg] = {"title": lm[0], "description": lm[1]}
+    if loc:
+        data["localizations"], data["default_language"] = loc, "en"
+    if srts:
+        print(f"[{pid}] Subtitle dibuat: {', '.join(srts)} (berkas subtitle_<bahasa>.srt di {out})")
+
+    if os.environ.get("UPLOAD_YOUTUBE") == "0":
+        print(f"[{pid}] 🧪 DRY-RUN: upload dilewati. Video: {final}")
+        _manual_ref(pid, tid, data, final)
+        return f"[{pid}] DRY-RUN video tersimpan: {final} ({_fmt_ts(real)}, {n} episode)" + (" ⚠️ < 3 menit" if short_warn else "")
+    if short_warn:
+        return f"[{pid}] ERROR: durasi {real:.0f} detik < {need:.0f} (akan dianggap Shorts). Upload dibatalkan; tambah episode (config episodes / kolom colors)."
+
+    vid = upload_youtube.upload(final, data, ccfg["privacy"], ccfg["token_env"], publish_at=None)
+    print(f"[{pid}] ✅ Terupload: https://youtube.com/watch?v={vid}")
+    used.add(tid)
+    try:
+        db.log_post(ccfg["log_country"], tid, data["title"], vid)
+    except Exception as e:  # noqa: BLE001
+        print(f"[{pid}] ⚠️ Gagal mencatat ke database (video tetap terupload): {str(e)[:150]}")
+    _upload_slime_captions(pid, vid, comps[0], srts, ccfg)
+    return f"[{pid}] https://youtube.com/watch?v={vid} — {data['title']} ({_fmt_ts(real)}, privacy: {ccfg['privacy']})"
+
+
+def _comp_jobs(ccfg: dict):
+    """Kolom colors diisi: urutan warna sesuai input (min 2 bahan, maks 30). Kosong: otomatis 'episodes' warna yang belum pernah
+    masuk kompilasi (yang sudah jadi Shorts slime didahulukan)."""
+    used = _used_color_topics(ccfg)
+    n = int(ccfg.get("episodes", 12))
+    raw = colormix.requested_colors(os.environ.get("COLORS", ""), 30)
+    items = []
+    if raw:
+        for it in raw:
+            if colorvs.is_versus(it):
+                print(f"⚠️ '{it}' dilewati: kompilasi hanya untuk warna tunggal.")
+                continue
+            try:
+                label, spoken, rgb = colormix.parse_color(it)
+            except ValueError as e:
+                print(f"⚠️ Dilewati: {e}")
+                continue
+            if len(colormix.composition(label, spoken, rgb)["paint_keys"]) < 2:
+                print(f"⚠️ '{it}' dilewati: hanya 1 bahan cat.")
+                continue
+            items.append(it)
+    else:
+        items = _comp_pick(used, n)
+        print(f"ℹ️ Kolom warna kosong, otomatis memilih {len(items)} warna: {items}")
+    if not items:
+        return []
+    return [(f"{ccfg['id']}:{len(items)}", (lambda it=items: _process_compilation(it, ccfg, used)))]
+
+
 def main() -> int:
     cfg = load_cfg()
     tz = ZoneInfo(cfg["timezone"])
@@ -639,7 +869,8 @@ def main() -> int:
     kind = (os.environ.get("PROFILE_KIND") or "history").strip().lower()
     is_fact = kind == "color_fact"
     is_slime = kind == "slime_mix"
-    is_color = kind in ("color_mix", "color_fact", "slime_mix")
+    is_comp = kind == "slime_compilation"
+    is_color = kind in ("color_mix", "color_fact", "slime_mix", "slime_compilation")
     dry_run = os.environ.get("UPLOAD_YOUTUBE") == "0"
     # color_mix selalu dijalankan manual: cek jam ramai & kuota harian dilewati. Dry-run juga tidak memposting.
     force = os.environ.get("FORCE") == "1" or dry_run or is_color
@@ -647,6 +878,7 @@ def main() -> int:
         print("🧪 MODE DRY-RUN: video dibuat tapi TIDAK diunggah ke YouTube/Facebook.")
     if is_color:
         print("🎨 MODE COLOR_FACT: video fakta tentang tema warna." if is_fact else
+              "🧙 MODE SLIME_COMPILATION: gabungan banyak episode slime jadi satu video panjang (untuk jam tayang)." if is_comp else
               "🧙 MODE SLIME_MIX: animasi slime penyihir tanpa suara." if is_slime else "🎨 MODE COLOR_MIX: hanya membuat video komposisi warna.")
 
     # Dengan schedule_times, jam tayang diatur YouTube: run harian tidak perlu menunggu jam ramai.
@@ -662,7 +894,7 @@ def main() -> int:
         write_report(["SKIP: Kuota harian tercapai"])
         return 0
 
-    ccfg = slime_cfg(cfg) if is_slime else color_cfg(cfg)
+    ccfg = comp_cfg(cfg) if is_comp else slime_cfg(cfg) if is_slime else color_cfg(cfg)
     if not dry_run:
         # Cek token YouTube dulu: kalau mati, jangan buang kuota Gemini/Cloudflare untuk video yang tak bisa diunggah.
         token_env = ccfg["token_env"] if is_color else "YT_REFRESH_TOKEN"
@@ -679,7 +911,7 @@ def main() -> int:
             return 1
 
     if is_color:
-        jobs = _fact_jobs(ccfg) if is_fact else _slime_jobs(ccfg) if is_slime else _color_jobs(cfg, ccfg, dry_run)
+        jobs = _fact_jobs(ccfg) if is_fact else _comp_jobs(ccfg) if is_comp else _slime_jobs(ccfg) if is_slime else _color_jobs(cfg, ccfg, dry_run)
     else:
         profiles = cfg.get("profiles")
         if not profiles:
@@ -719,7 +951,7 @@ def main() -> int:
     write_report(results)
     write_summary("Hasil run" + (f" {kind}" if is_color else "") + (" (dry-run)" if dry_run else ""), results)
 
-    ok_count = sum(1 for r in results if "https://youtube.com/shorts/" in r or "DRY-RUN video" in r)
+    ok_count = sum(1 for r in results if "https://youtube.com/shorts/" in r or "https://youtube.com/watch?v=" in r or "DRY-RUN video" in r)
     print(f"\n🏁 SELESAI. Total video sukses: {ok_count}/{len(jobs)}")
 
     # Email bot HANYA untuk video yang berhasil diupload (lengkap dengan link).

@@ -1127,14 +1127,14 @@ def _seg_dur(base, cue, voice):
     return max(base, v["off"] + v["dur"] + 0.35) if v else base
 
 
-def timeline_lab(c, voice=None):
+def timeline_lab(c, voice=None, cta=True):
     d0 = _seg_dur(T_INTRO, "intro", voice)
     segs, t = [("intro", None, 0.0, d0)], d0
     for k in c["paint_keys"]:
         d_ = _seg_dur(T_LING, f"ling:{k}", voice)
         segs.append(("ling", k, t, d_))
         t += d_
-    for nm, base in (("mix", T_MIX), ("reveal", T_REVEAL), ("cta", T_CTA)):
+    for nm, base in (("mix", T_MIX), ("reveal", T_REVEAL)) + ((("cta", T_CTA),) if cta else ()):
         d_ = _seg_dur(base, nm, voice)
         segs.append((nm, None, t, d_))
         t += d_
@@ -1145,7 +1145,7 @@ def timeline_lab(c, voice=None):
 VOICE_PITCH = 1.3   # >1 = lebih tinggi (suara Piper dinaikkan pitch-nya; bukan suara anak sungguhan)
 
 
-def narration_cues(c):
+def narration_cues(c, cta=True):
     """[(id, teks, offset detik dari awal segmen)] - kalimat pendek, satu per segmen."""
     sp, keys = c["spoken"], list(c["paint_keys"])
     cues = [("intro", f"Hi friends! Let's make {sp} together!", 0.9)]
@@ -1153,8 +1153,9 @@ def narration_cues(c):
         lead = "And finally," if (i == len(keys) - 1 and len(keys) > 1) else ["First,", "Next,", "Then,"][min(i, 2)]
         cues.append((f"ling:{k}", f"{lead} {c['paint'][k]} percent {k}!", 0.2))
     cues += [("mix", "Now watch the colors swirl together!", 0.4),
-             ("reveal", f"Ta-da! It's {sp}!", 0.3),
-             ("cta", "Which color next? Comment below, and subscribe!", 0.25)]
+             ("reveal", f"Ta-da! It's {sp}!", 0.3)]
+    if cta:
+        cues.append(("cta", "Which color next? Comment below, and subscribe!", 0.25))
     return cues
 
 
@@ -1163,7 +1164,7 @@ def _wav_dur(path):
         return wf.getnframes() / wf.getframerate()
 
 
-def make_voice_track(c, workdir, voice="en_US-lessac-medium", pitch=VOICE_PITCH, synth=None):
+def make_voice_track(c, workdir, voice="en_US-lessac-medium", pitch=VOICE_PITCH, synth=None, cta=True):
     """Buat klip suara per segmen -> {id: {path, dur, off}}. Klip yang gagal dibuat dilewati (segmen itu tanpa suara)."""
     os.makedirs(workdir, exist_ok=True)
     if synth is None:
@@ -1173,7 +1174,7 @@ def make_voice_track(c, workdir, voice="en_US-lessac-medium", pitch=VOICE_PITCH,
             import tts
         synth = lambda text, path: tts.make_voice(text, voice, path)
     out = {}
-    for n, (cid, text, off) in enumerate(narration_cues(c)):
+    for n, (cid, text, off) in enumerate(narration_cues(c, cta)):
         raw, fin = os.path.join(workdir, f"vo{n}.mp3"), os.path.join(workdir, f"vo{n}.wav")
         try:
             synth(text, raw)
@@ -1837,8 +1838,8 @@ def music(total, rng):
     return out * .22
 
 
-def build_audio(c, segs, total, path, voice=None):
-    rng = np.random.default_rng(11)
+def build_audio(c, segs, total, path, voice=None, seed=11):
+    rng = np.random.default_rng(seed)
     n = int((total + .3) * SR)
     mix = np.zeros(n)
     mus = np.zeros(n)
@@ -1913,16 +1914,17 @@ def build_audio(c, segs, total, path, voice=None):
 
 
 # ------------------------------------------------------------------ render
-def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None, narration=None):
-    """narration: None = tanpa suara; atau {"voice": "en_US-lessac-medium", "pitch": 1.3} (hanya untuk tata letak latar gambar)."""
+def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None, narration=None, cta=True, fade=0.0, seed=11):
+    """narration: None = tanpa suara; atau {"voice": "en_US-lessac-medium", "pitch": 1.3} (hanya untuk tata letak latar gambar).
+    Untuk kompilasi: cta=False (tanpa segmen ajakan), fade=detik fade-in/out video+audio, seed=variasi musik per episode."""
     set_layout(bg_image)
     tl, fr = (timeline_lab, frame_lab) if bg_image else (timeline, frame)
     vt = None
     if narration and bg_image and sound:
         wd = os.path.join(os.path.dirname(os.path.abspath(out_path)), "vo")
         vt = make_voice_track(c, wd, narration.get("voice") or "en_US-lessac-medium", float(narration.get("pitch") or VOICE_PITCH),
-                              narration.get("synth")) or None
-    segs, total = tl(c, vt) if tl is timeline_lab else tl(c)
+                              narration.get("synth"), cta=cta) or None
+    segs, total = tl(c, vt, cta=cta) if tl is timeline_lab else tl(c)
     set_captions(segs, vt)
     bg = make_bg(c, w, h, bg_image=bg_image)
     n = int(total * FPS)
@@ -1930,16 +1932,23 @@ def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None, narration=Non
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
            "-framerate", str(FPS), "-i", "-"]
     if sound:
-        build_audio(c, segs, total, tmp, vt)
+        build_audio(c, segs, total, tmp, vt, seed=seed)
         cmd += ["-i", tmp]
     cmd += ["-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
     if sound:
+        if fade > 0:
+            cmd += ["-af", f"afade=t=in:st=0:d={fade:.2f},afade=t=out:st={max(0.0, total - fade):.2f}:d={fade:.2f}"]
         cmd += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
     cmd += ["-movflags", "+faststart", out_path]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     try:
+        nf = int(fade * FPS)
         for i in range(n):
-            p.stdin.write(fr(i / FPS, c, segs, total, bg, w, h).tobytes())
+            im = fr(i / FPS, c, segs, total, bg, w, h)
+            if nf > 0 and (i < nf or i >= n - nf):     # fade lewat hitam di awal/akhir episode (untuk kompilasi)
+                k_ = min(i, n - 1 - i) / nf
+                im = Image.blend(Image.new("RGB", im.size, (0, 0, 0)), im.convert("RGB"), clamp(k_, 0, 1))
+            p.stdin.write(im.tobytes())
     finally:
         p.stdin.close()
         p.wait()
