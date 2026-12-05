@@ -1630,15 +1630,18 @@ def frame_lab(t, c, segs, total, bg, w, h):
             fill_liquid(img, poly, (jr['base'] - 4 - lvl * fmax_) * u, PAINT[k], t, u)
         d = ImageDraw.Draw(img)
         done = any(s_[0] == "ling" and s_[1] == k and t >= s_[2] + 1.9 for s_ in segs)
-        if done:
+        fo = 1 - clamp((t - mix_t0 - 0.4) / 5.0)   # label memudar perlahan: dari cairan mulai keluar jar kecil (mix_t0+0.4) sampai jar besar penuh (mix_t0+5.4)
+        if done and fo > 0.02:
             a = ease_out_back((t - next(s_[2] for s_ in segs if s_[0] == "ling" and s_[1] == k) - 1.9) / 0.4)
+            sc_ = clamp(a, 0, 1.1) * fo
             lsz = 28 if len(keys) <= 2 else 20
-            f_ = _font(lsz * u * clamp(a, 0, 1.1))
-            pw = f_.getlength(NAMES[k]) + (30 if len(keys) <= 2 else 18) * u
-            py = (jr['top'] - 40 if L['label'] == "above" else jr['base'] + 40) * u
-            d.rounded_rectangle((cxj - pw / 2, py - 22 * u + 4 * u, cxj + pw / 2, py + 22 * u + 4 * u), radius=int(22 * u), fill=INK)
-            d.rounded_rectangle((cxj - pw / 2, py - 22 * u, cxj + pw / 2, py + 22 * u), radius=int(22 * u), fill=PAINT[k])
-            stext(d, (cxj, py), NAMES[k], lsz * u * clamp(a, 0, 1.1), fill=(255, 255, 255) if lum(PAINT[k]) < 170 else INK)
+            f_ = _font(lsz * u * sc_)
+            pw = f_.getlength(NAMES[k]) + (30 if len(keys) <= 2 else 18) * u * fo
+            hh = 22 * u * min(1.0, max(0.0, a)) * fo
+            py = (jr['top'] - 40 if L['label'] == "above" else jr['base'] + 40) * u - (1 - fo) * 26 * u
+            d.rounded_rectangle((cxj - pw / 2, py - hh + 4 * u, cxj + pw / 2, py + hh + 4 * u), radius=int(22 * u), fill=INK)
+            d.rounded_rectangle((cxj - pw / 2, py - hh, cxj + pw / 2, py + hh), radius=int(22 * u), fill=PAINT[k])
+            stext(d, (cxj, py), NAMES[k], lsz * u * sc_, fill=(255, 255, 255) if lum(PAINT[k]) < 170 else INK)
 
     # ---- bola warna: dari ujung tongkat terbang ke toples
     if kind == "ling" and tip:
