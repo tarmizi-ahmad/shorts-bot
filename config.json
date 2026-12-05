@@ -32,6 +32,12 @@
     "voice_pitch": 1.3,
     "caption_langs": ["id", "es", "pt"]
   },
+  "kids_trend": {
+    "auto_publish": false,
+    "videos_per_run": 2,
+    "schedule_times": ["12:00", "19:00"],
+    "schedule_tz": "Asia/Jakarta"
+  },
   "profiles": [
     {
       "id": "history_fact",
