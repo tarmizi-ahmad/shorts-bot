@@ -139,3 +139,42 @@ def localized(c: dict, lang: str):
     title = t["title"].format(color=col, parts=" + ".join(names[:3]))[:90]
     desc = t["desc"].format(color=col, recipe=recipe, hex=c["hex"])
     return title, desc
+
+
+# ---------------------------------------------------------------- video kompilasi (slime_compilation)
+def srt_multi(items: list, lang: str) -> str:
+    """items = [(komposisi, cues, offset_detik)] -> satu berkas .srt untuk seluruh video kompilasi."""
+    out, n = [], 0
+    for c, cues, off in items:
+        for cid, st, en, text in cues:
+            n += 1
+            out.append(f"{n}\n{_ts(st + off)} --> {_ts(en + off)}\n{cue_text(c, cid, lang, text)}\n")
+    return "\n".join(out)
+
+
+COMP = {
+    "id": dict(title="Cara Mencampur {n} Warna 🎨 {names} dan Lainnya | Penyihir Slime",
+               head="Lihat penyihir slime kecil mencampur {n} warna, langkah demi langkah!", chap="BAB",
+               tail="Coba sendiri dengan cat asli dan ceritakan hasilnya!\n👉 Warna apa yang harus kita campur berikutnya? Tulis di komentar.\n\nSubscribe untuk resep warna lainnya."),
+    "es": dict(title="Cómo mezclar {n} colores 🎨 {names} y más | Mago Slime",
+               head="¡Mira al pequeño mago slime mezclar {n} colores paso a paso!", chap="CAPÍTULOS",
+               tail="¡Pruébalo con pintura de verdad y cuéntanos qué obtienes!\n👉 ¿Qué color mezclamos después? Escríbelo en los comentarios.\n\nSuscríbete para más recetas de colores."),
+    "pt": dict(title="Como misturar {n} cores 🎨 {names} e mais | Mago Slime",
+               head="Veja o pequeno mago slime misturando {n} cores passo a passo!", chap="CAPÍTULOS",
+               tail="Tente com tinta de verdade e conte o que você obteve!\n👉 Qual cor vamos misturar a seguir? Comente abaixo.\n\nInscreva-se para mais receitas de cores."),
+}
+
+
+def localized_comp(comps: list, chapters: list, lang: str):
+    """(judul, deskripsi) kompilasi dalam bahasa lang; chapters = [(detik_mulai, indeks_komposisi)]. None bila belum didukung."""
+    if lang not in COMP:
+        return None
+    t = COMP[lang]
+    names = ", ".join(color_name(c, lang) for c in comps[:3])
+    def ts(x):
+        x = int(x)
+        return f"{x // 3600}:{x % 3600 // 60:02d}:{x % 60:02d}" if x >= 3600 else f"{x // 60}:{x % 60:02d}"
+    lines = [f"{ts(st)} {color_name(comps[i], lang)}" for st, i in chapters]
+    title = t["title"].format(n=len(comps), names=names)[:100]
+    desc = t["head"].format(n=len(comps)) + f"\n\n{t['chap']}\n" + "\n".join(lines) + "\n\n" + t["tail"]
+    return title, desc

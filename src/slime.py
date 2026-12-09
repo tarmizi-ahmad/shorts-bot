@@ -1127,14 +1127,14 @@ def _seg_dur(base, cue, voice):
     return max(base, v["off"] + v["dur"] + 0.35) if v else base
 
 
-def timeline_lab(c, voice=None):
+def timeline_lab(c, voice=None, cta=True):
     d0 = _seg_dur(T_INTRO, "intro", voice)
     segs, t = [("intro", None, 0.0, d0)], d0
     for k in c["paint_keys"]:
         d_ = _seg_dur(T_LING, f"ling:{k}", voice)
         segs.append(("ling", k, t, d_))
         t += d_
-    for nm, base in (("mix", T_MIX), ("reveal", T_REVEAL), ("cta", T_CTA)):
+    for nm, base in (("mix", T_MIX), ("reveal", T_REVEAL)) + ((("cta", T_CTA),) if cta else ()):
         d_ = _seg_dur(base, nm, voice)
         segs.append((nm, None, t, d_))
         t += d_
@@ -1145,7 +1145,7 @@ def timeline_lab(c, voice=None):
 VOICE_PITCH = 1.3   # >1 = lebih tinggi (suara Piper dinaikkan pitch-nya; bukan suara anak sungguhan)
 
 
-def narration_cues(c):
+def narration_cues(c, cta=True):
     """[(id, teks, offset detik dari awal segmen)] - kalimat pendek, satu per segmen."""
     sp, keys = c["spoken"], list(c["paint_keys"])
     cues = [("intro", f"Hi friends! Let's make {sp} together!", 0.9)]
@@ -1153,8 +1153,9 @@ def narration_cues(c):
         lead = "And finally," if (i == len(keys) - 1 and len(keys) > 1) else ["First,", "Next,", "Then,"][min(i, 2)]
         cues.append((f"ling:{k}", f"{lead} {c['paint'][k]} percent {k}!", 0.2))
     cues += [("mix", "Now watch the colors swirl together!", 0.4),
-             ("reveal", f"Ta-da! It's {sp}!", 0.3),
-             ("cta", "Which color next? Comment below, and subscribe!", 0.25)]
+             ("reveal", f"Ta-da! It's {sp}!", 0.3)]
+    if cta:
+        cues.append(("cta", "Which color next? Comment below, and subscribe!", 0.25))
     return cues
 
 
@@ -1163,7 +1164,7 @@ def _wav_dur(path):
         return wf.getnframes() / wf.getframerate()
 
 
-def make_voice_track(c, workdir, voice="en_US-lessac-medium", pitch=VOICE_PITCH, synth=None):
+def make_voice_track(c, workdir, voice="en_US-lessac-medium", pitch=VOICE_PITCH, synth=None, cta=True):
     """Buat klip suara per segmen -> {id: {path, dur, off}}. Klip yang gagal dibuat dilewati (segmen itu tanpa suara)."""
     os.makedirs(workdir, exist_ok=True)
     if synth is None:
@@ -1173,7 +1174,7 @@ def make_voice_track(c, workdir, voice="en_US-lessac-medium", pitch=VOICE_PITCH,
             import tts
         synth = lambda text, path: tts.make_voice(text, voice, path)
     out = {}
-    for n, (cid, text, off) in enumerate(narration_cues(c)):
+    for n, (cid, text, off) in enumerate(narration_cues(c, cta)):
         raw, fin = os.path.join(workdir, f"vo{n}.mp3"), os.path.join(workdir, f"vo{n}.wav")
         try:
             synth(text, raw)
@@ -1396,23 +1397,51 @@ def bg_fx(img, t, u):
         _add_glow(img, S(x), S(y - 6), S(20), (255, 235, 170), 0.55 * f)
     # api & kuali
     _add_glow(img, S(353), S(1060), S(185), (255, 110, 25), 0.50 * _flick(t, 40))
-    _add_glow(img, S(353), S(835), S(165), (190, 255, 90), 0.30 + 0.12 * math.sin(t * 2.6))
+    _add_glow(img, S(345), S(838), S(170), (200, 255, 80), 0.42 + 0.14 * math.sin(t * 2.6))
+    _add_glow(img, S(345), S(832), S(80), (255, 240, 120), 0.35 + 0.25 * math.sin(t * 4.1 + 1.0) ** 2)
     # 4) cahaya ramuan berdenyut
     for i, (x, y, col) in enumerate(FX_BOTTLES):
         per = 2.4 + 2.2 * _hash(i, 3)
         ph = 0.5 + 0.5 * math.sin(2 * math.pi * t / per + i * 1.9)
         _add_glow(img, S(x), S(y), S(40), col, 0.10 + 0.34 * ph * ph)
-    _add_glow(img, S(950), S(1180), S(135), (255, 150, 40), 0.28 + 0.16 * math.sin(t * 1.7))
-    # 2) asap kuali naik
-    N, P = 9, 6.5
-    for i in range(N):
-        tl = ((t + i * P / N) % P) / P
-        r = int(S(34 + 70 * tl))
-        x = 353 + 38 * math.sin(tl * 5.5 + i * 1.3) + 28 * tl
-        y = 838 - 400 * tl
-        a = math.sin(math.pi * tl) ** 1.3 * 0.33
+    # 2) asap kuali: kepulan berbentuk kerucut/segitiga (sempit di mulut kuali, melebar ke atas), menguap & memudar ke atas
+    NP, PER, RISE = 44, 8.0, 470
+    for i in range(NP):
+        tl = ((t + i * PER / NP) % PER) / PER                  # 0 = di mulut kuali, 1 = puncak (hilang)
+        lane = (_hash(i, 31) * 2 - 1) * 0.9                    # posisi lateral relatif dlm kerucut (-1..1)
+        half = 14 + 150 * tl ** 0.9                            # setengah lebar kerucut membesar ke atas
+        x = 345 + 0.16 * RISE * tl + lane * half + 16 * math.sin(t * 0.9 + i * 1.7 + tl * 4.0) * tl
+        y = 836 - RISE * tl
+        r = int(S(26 + 78 * tl))
+        a = min(1.0, tl / 0.10) * (1 - tl) ** 1.2 * 0.62      # muncul halus di bawah, memudar ke atas
+        if a < 0.01:
+            continue
         m = _puff(max(2, r)).point([int(v * a) for v in range(256)])
-        img.paste(Image.new("RGB", m.size, (236, 228, 240)), (int(S(x) - r), int(S(y) - r)), m)
+        low = max(0.0, 1 - tl * 3.0)                           # dekat mulut kuali tersinari api (kehijauan-kuning)
+        col = (int(238 + (205 - 238) * low), int(232 + (255 - 232) * low), int(240 + (150 - 240) * low))
+        img.paste(Image.new("RGB", m.size, col), (int(S(x) - r), int(S(y) - r)), m)
+    # botol kuning/oranye di meja: halo + inti berdenyut + gelembung naik + percikan dari leher botol
+    fk = 0.5 + 0.5 * math.sin(t * 2.2)
+    _add_glow(img, S(950), S(1185), S(210), (255, 170, 40), 0.30 + 0.20 * fk)
+    _add_glow(img, S(950), S(1190), S(95), (255, 225, 90), 0.30 + 0.38 * fk)
+    dr = ImageDraw.Draw(img)
+    for i in range(9):
+        per = 3.2 + 1.8 * _hash(i, 11)
+        tl = ((t + i * per / 9) % per) / per
+        bx = 950 + 38 * math.sin(tl * 6 + i * 2.3) * (0.4 + 0.6 * _hash(i, 12))
+        by = 1255 - 125 * tl
+        br = (4 + 5 * _hash(i, 13)) * u
+        al = math.sin(math.pi * tl) ** 0.6
+        _add_glow(img, S(bx), by * u, br * 3.2, (255, 235, 150), 0.45 * al)
+        dr.ellipse((S(bx) - br, by * u - br, S(bx) + br, by * u + br), outline=(255, 248, 200), width=max(1, int(2 * u)))
+    for i in range(6):
+        per = 3.8 + 1.5 * _hash(i, 21)
+        tl = ((t + i * per / 6) % per) / per
+        sx = 950 + 26 * math.sin(tl * 7 + i * 1.9)
+        sy = 1000 - 190 * tl
+        al = math.sin(math.pi * tl) ** 0.8
+        _add_glow(img, S(sx), sy * u, S(16), (255, 210, 90), 0.55 * al)
+        _add_glow(img, S(sx), sy * u, S(4), (255, 250, 225), 0.9 * al)
     # 3) debu cahaya / kunang-kunang
     for i in range(34):
         bx = _hash(i, 1) * 1080
@@ -1602,15 +1631,18 @@ def frame_lab(t, c, segs, total, bg, w, h):
             fill_liquid(img, poly, (jr['base'] - 4 - lvl * fmax_) * u, PAINT[k], t, u)
         d = ImageDraw.Draw(img)
         done = any(s_[0] == "ling" and s_[1] == k and t >= s_[2] + 1.9 for s_ in segs)
-        if done:
+        fo = 1 - clamp((t - mix_t0 - 0.4) / 5.0)   # label memudar perlahan: dari cairan mulai keluar jar kecil (mix_t0+0.4) sampai jar besar penuh (mix_t0+5.4)
+        if done and fo > 0.02:
             a = ease_out_back((t - next(s_[2] for s_ in segs if s_[0] == "ling" and s_[1] == k) - 1.9) / 0.4)
+            sc_ = clamp(a, 0, 1.1) * fo
             lsz = 28 if len(keys) <= 2 else 20
-            f_ = _font(lsz * u * clamp(a, 0, 1.1))
-            pw = f_.getlength(NAMES[k]) + (30 if len(keys) <= 2 else 18) * u
-            py = (jr['top'] - 40 if L['label'] == "above" else jr['base'] + 40) * u
-            d.rounded_rectangle((cxj - pw / 2, py - 22 * u + 4 * u, cxj + pw / 2, py + 22 * u + 4 * u), radius=int(22 * u), fill=INK)
-            d.rounded_rectangle((cxj - pw / 2, py - 22 * u, cxj + pw / 2, py + 22 * u), radius=int(22 * u), fill=PAINT[k])
-            stext(d, (cxj, py), NAMES[k], lsz * u * clamp(a, 0, 1.1), fill=(255, 255, 255) if lum(PAINT[k]) < 170 else INK)
+            f_ = _font(lsz * u * sc_)
+            pw = f_.getlength(NAMES[k]) + (30 if len(keys) <= 2 else 18) * u * fo
+            hh = 22 * u * min(1.0, max(0.0, a)) * fo
+            py = (jr['top'] - 40 if L['label'] == "above" else jr['base'] + 40) * u - (1 - fo) * 26 * u
+            d.rounded_rectangle((cxj - pw / 2, py - hh + 4 * u, cxj + pw / 2, py + hh + 4 * u), radius=int(22 * u), fill=INK)
+            d.rounded_rectangle((cxj - pw / 2, py - hh, cxj + pw / 2, py + hh), radius=int(22 * u), fill=PAINT[k])
+            stext(d, (cxj, py), NAMES[k], lsz * u * sc_, fill=(255, 255, 255) if lum(PAINT[k]) < 170 else INK)
 
     # ---- bola warna: dari ujung tongkat terbang ke toples
     if kind == "ling" and tip:
@@ -1806,8 +1838,8 @@ def music(total, rng):
     return out * .22
 
 
-def build_audio(c, segs, total, path, voice=None):
-    rng = np.random.default_rng(11)
+def build_audio(c, segs, total, path, voice=None, seed=11):
+    rng = np.random.default_rng(seed)
     n = int((total + .3) * SR)
     mix = np.zeros(n)
     mus = np.zeros(n)
@@ -1882,16 +1914,17 @@ def build_audio(c, segs, total, path, voice=None):
 
 
 # ------------------------------------------------------------------ render
-def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None, narration=None):
-    """narration: None = tanpa suara; atau {"voice": "en_US-lessac-medium", "pitch": 1.3} (hanya untuk tata letak latar gambar)."""
+def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None, narration=None, cta=True, fade=0.0, seed=11):
+    """narration: None = tanpa suara; atau {"voice": "en_US-lessac-medium", "pitch": 1.3} (hanya untuk tata letak latar gambar).
+    Untuk kompilasi: cta=False (tanpa segmen ajakan), fade=detik fade-in/out video+audio, seed=variasi musik per episode."""
     set_layout(bg_image)
     tl, fr = (timeline_lab, frame_lab) if bg_image else (timeline, frame)
     vt = None
     if narration and bg_image and sound:
         wd = os.path.join(os.path.dirname(os.path.abspath(out_path)), "vo")
         vt = make_voice_track(c, wd, narration.get("voice") or "en_US-lessac-medium", float(narration.get("pitch") or VOICE_PITCH),
-                              narration.get("synth")) or None
-    segs, total = tl(c, vt) if tl is timeline_lab else tl(c)
+                              narration.get("synth"), cta=cta) or None
+    segs, total = tl(c, vt, cta=cta) if tl is timeline_lab else tl(c)
     set_captions(segs, vt)
     bg = make_bg(c, w, h, bg_image=bg_image)
     n = int(total * FPS)
@@ -1899,16 +1932,23 @@ def render(c, out_path, w=1080, h=1920, sound=True, bg_image=None, narration=Non
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
            "-framerate", str(FPS), "-i", "-"]
     if sound:
-        build_audio(c, segs, total, tmp, vt)
+        build_audio(c, segs, total, tmp, vt, seed=seed)
         cmd += ["-i", tmp]
     cmd += ["-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
     if sound:
+        if fade > 0:
+            cmd += ["-af", f"afade=t=in:st=0:d={fade:.2f},afade=t=out:st={max(0.0, total - fade):.2f}:d={fade:.2f}"]
         cmd += ["-c:a", "aac", "-b:a", "128k", "-shortest"]
     cmd += ["-movflags", "+faststart", out_path]
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     try:
+        nf = int(fade * FPS)
         for i in range(n):
-            p.stdin.write(fr(i / FPS, c, segs, total, bg, w, h).tobytes())
+            im = fr(i / FPS, c, segs, total, bg, w, h)
+            if nf > 0 and (i < nf or i >= n - nf):     # fade lewat hitam di awal/akhir episode (untuk kompilasi)
+                k_ = min(i, n - 1 - i) / nf
+                im = Image.blend(Image.new("RGB", im.size, (0, 0, 0)), im.convert("RGB"), clamp(k_, 0, 1))
+            p.stdin.write(im.tobytes())
     finally:
         p.stdin.close()
         p.wait()

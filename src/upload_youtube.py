@@ -54,8 +54,8 @@ def upload(path: str, meta: dict, privacy: str = "private", token_env: str = "YT
     """publish_at (RFC3339 UTC, mis. 2026-10-29T23:30:00Z): video diunggah private lalu tayang PUBLIK otomatis pada waktu itu."""
     body = {
         "snippet": {
-            "title": (meta["title"] + " #Shorts")[:100],
-            "description": meta["description"] + "\n\n#Shorts",
+            "title": (meta["title"] + (" #Shorts" if meta.get("shorts", True) else ""))[:100],
+            "description": meta["description"] + ("\n\n#Shorts" if meta.get("shorts", True) else ""),
             "tags": meta.get("tags", []),
             "categoryId": str(meta.get("category", "24")),
         },
