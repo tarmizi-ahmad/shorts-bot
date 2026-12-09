@@ -21,7 +21,8 @@
     "narration": true,
     "voice": "en_US-lessac-medium",
     "voice_pitch": 1.3,
-    "caption_langs": ["id", "es", "pt"]
+    "caption_langs": ["id", "es", "pt"],
+    "subtitles": false
   },
   "slime_compilation": {
     "episodes": 12,
@@ -30,7 +31,13 @@
     "narration": true,
     "voice": "en_US-lessac-medium",
     "voice_pitch": 1.3,
-    "caption_langs": ["id", "es", "pt"]
+    "caption_langs": ["id", "es", "pt"],
+    "subtitles": false
+  },
+  "color_compilation": {
+    "episodes": 8,
+    "min_seconds": 185,
+    "scenes": ["hook", "guess", "mix", "screen", "fact", "recap"]
   },
   "kids_trend": {
     "auto_publish": false,

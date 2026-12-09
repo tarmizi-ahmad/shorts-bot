@@ -581,8 +581,8 @@ def _process_slime(item: str, ccfg: dict, used: set) -> str:
     shutil.rmtree(os.path.join(out, "vo"), ignore_errors=True)
     print(f"[{pid}] Video selesai ({dur:.1f} detik, {'dengan narasi' if narr else 'tanpa narasi'}): {final}")
 
-    langs = _slime_langs(ccfg) if narr else []   # subtitle hanya bila ada narasi
-    srts = _slime_subtitles(c, out, langs)
+    langs = _slime_langs(ccfg) if narr else []   # judul/deskripsi lokal tetap; berkas subtitle hanya bila "subtitles": true
+    srts = _slime_subtitles(c, out, langs) if ccfg.get("subtitles", False) else {}
     loc = {}
     for lg in langs:
         lm = slime_i18n.localized(c, lg)
@@ -700,18 +700,19 @@ def comp_cfg(cfg: dict) -> dict:
             "min_seconds": 185, **cfg.get("slime_compilation", {})}
 
 
-def _comp_done(used: set) -> set:
-    """Warna yang sudah masuk kompilasi sebelumnya (topik 'slimecomp:orange+green+...')."""
+def _comp_done(used: set, prefix: str = "slimecomp:") -> set:
+    """Warna yang sudah masuk kompilasi sebelumnya (topik 'slimecomp:orange+green+...' / 'colorcomp:...')."""
     done = set()
     for t in used:
-        if t.startswith("slimecomp:"):
+        if t.startswith(prefix):
             done.update(t.split(":", 1)[1].split("+"))
     return done
 
 
-def _comp_pick(used: set, n: int) -> list:
-    """n warna (2-4 bahan) yang belum masuk kompilasi; yang sudah pernah jadi Shorts slime didahulukan."""
-    done = _comp_done(used)
+def _comp_pick(used: set, n: int, prefix: str = "slimecomp:", made_topic=None) -> list:
+    """n warna (2-4 bahan) yang belum masuk kompilasi; yang sudah pernah jadi video tunggal didahulukan."""
+    made_topic = made_topic or _slime_topic
+    done = _comp_done(used, prefix)
     made, fresh = [], []
     for name in list(colormix.FRIENDLY) + list(colormix.EXTRA):
         label, spoken, rgb = colormix.parse_color(name)
@@ -719,7 +720,7 @@ def _comp_pick(used: set, n: int) -> list:
             continue
         if len(colormix.composition(label, spoken, rgb)["paint_keys"]) < 2:
             continue
-        (made if _slime_topic(label) in used else fresh).append(name)
+        (made if made_topic(label) in used else fresh).append(name)
     return (made + fresh)[:n]
 
 
@@ -734,12 +735,16 @@ def _fmt_ts(x: float) -> str:
     return f"{x // 3600}:{x % 3600 // 60:02d}:{x % 60:02d}" if x >= 3600 else f"{x // 60}:{x % 60:02d}"
 
 
-def _comp_meta(comps: list, chapters: list, ccfg: dict) -> dict:
+def _comp_meta(comps: list, chapters: list, ccfg: dict, who: str = "slime") -> dict:
     n = len(comps)
     names = ", ".join(c["label"] for c in comps[:3])
-    title = f"How to Mix {n} Colors \U0001F3A8 {names} & More | Slime Wizard Color Mixing"[:100]
+    cal = who == "cal"
+    title = (f"How to Mix {n} Colors \U0001F3A8 {names} & More | Color Mixing with Cal" if cal else
+             f"How to Mix {n} Colors \U0001F3A8 {names} & More | Slime Wizard Color Mixing")[:100]
     lines = [f"{_fmt_ts(st)} {comps[i]['label']} ({colormix._main_parts(comps[i])})" for st, i in chapters]
-    desc = (f"Watch the little slime wizard mix {n} colors step by step! \U0001F9D9\U0001F3A8\n\nCHAPTERS\n" + "\n".join(lines) +
+    intro = (f"Learn how to mix {n} colors step by step with Cal! Exact paint percentages for every color. \U0001F4C5\U0001F3A8" if cal else
+             f"Watch the little slime wizard mix {n} colors step by step! \U0001F9D9\U0001F3A8")
+    desc = (intro + "\n\nCHAPTERS\n" + "\n".join(lines) +
             "\n\nTry it yourself with real paint and tell us what you get!\n"
             "\U0001F449 Which color should we mix next? Comment below.\n\nSubscribe for more color recipes.\n\n"
             "#colormixing #learncolors #artforkids #slime")
@@ -803,10 +808,11 @@ def _process_compilation(items: list, ccfg: dict, used: set) -> str:
     srts, loc = {}, {}
     items_srt = [(comps[i], cues_all[i], starts[i]) for i in range(n)]
     for lg in langs:
-        txt = slime_i18n.srt_multi(items_srt, lg)
-        srts[lg] = txt
-        with open(os.path.join(out, f"subtitle_{lg}.srt"), "w", encoding="utf-8") as fh:
-            fh.write(txt)
+        if ccfg.get("subtitles", False):          # berkas subtitle hanya dibuat bila diminta ("subtitles": true)
+            txt = slime_i18n.srt_multi(items_srt, lg)
+            srts[lg] = txt
+            with open(os.path.join(out, f"subtitle_{lg}.srt"), "w", encoding="utf-8") as fh:
+                fh.write(txt)
         lm = slime_i18n.localized_comp(comps, chapters, lg)
         if lm:
             loc[lg] = {"title": lm[0], "description": lm[1]}
@@ -862,6 +868,104 @@ def _comp_jobs(ccfg: dict):
     return [(f"{ccfg['id']}:{len(items)}", (lambda it=items: _process_compilation(it, ccfg, used)))]
 
 
+def comp_color_cfg(cfg: dict) -> dict:
+    """Kompilasi versi maskot Cal (video color_mix asli). Timpa lewat blok "color_compilation" di config.json."""
+    return {**color_cfg(cfg), "id": "color_compilation", "max_per_run": 1, "episodes": 8, "min_seconds": 185, "style": "kids",
+            "scenes": ["hook", "guess", "mix", "screen", "fact", "recap"], **cfg.get("color_compilation", {})}
+
+
+def _process_color_compilation(items: list, ccfg: dict, used: set) -> str:
+    pid = ccfg["id"]
+    comps = []
+    for name in items:
+        label, spoken, rgb = colormix.parse_color(name)
+        comps.append(colormix.composition(label, spoken, rgb))
+    n = len(comps)
+    keys = [colormix.topic_id(c["label"]).split(":", 1)[1] for c in comps]
+    tid = "colorcomp:" + "+".join(keys)
+    print(f"\n{'='*60}\n\U0001F4C5 MEMULAI MODE: {pid.upper()} (Cal) -> {n} warna: {', '.join(c['label'] for c in comps)}\n{'='*60}")
+    out = os.path.join(OUT_DIR, pid, f"comp_{keys[0]}_{n}")
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out, exist_ok=True)
+    cal = mascot.prepare("modern", "Colors", os.path.join(out, "cal"))
+    w, h = ccfg["width"], ccfg["height"]
+    keep = list(ccfg.get("scenes") or ["hook", "guess", "mix", "screen", "fact", "recap"])
+    clips, starts, tcur = [], [], 0.0
+    for ei, c in enumerate(comps):
+        data = colormix.generate(c, "kids")            # AI bila tersedia, otomatis templat bila tidak
+        suggest = colormix.suggestions(c["label"], used)
+        last = ei == n - 1
+        scs = [s for s in colorlong.scenes(c, data) if s["kind"] in keep or (last and s["kind"] == "cta")]
+        starts.append(tcur)
+        for si, sc in enumerate(scs):
+            base = os.path.join(out, f"e{ei}s{si}")
+            aud, clip, fdir = base + ".mp3", base + ".mp4", base + "_f"
+            tts.make_voice(sc["narration"], ccfg["voice"], aud)
+            dur = video._duration(aud)
+            src = colorlong.render(sc["kind"], c, fdir, w, h, dur + 0.3, suggest)
+            video.make_clip(src, aud, clip, w, h, sc["narration"], cal, None, zoom=False, frames=True, fps_in=colorlong.FPS)
+            shutil.rmtree(fdir, ignore_errors=True)
+            clips.append(clip)
+            tcur += video._duration(clip)
+        print(f"[{pid}] Episode {ei + 1}/{n} {c['label']} selesai ({len(scs)} scene, mulai {_fmt_ts(starts[-1])})")
+    final = os.path.join(out, "final.mp4")
+    video.concat(clips, os.path.join(out, "list.txt"), final)
+    real = video._duration(final)
+    print(f"[{pid}] Kompilasi selesai: {real:.1f} detik ({_fmt_ts(real)}), {n} warna -> {final}")
+    need = float(ccfg.get("min_seconds", 185))
+    short_warn = real < need
+    if short_warn:
+        print(f"[{pid}] ⚠️ Durasi {real:.0f} detik < {need:.0f}: vertikal di bawah 3 menit dianggap SHORTS (jam tayang tidak terhitung). Tambah warna.")
+    for f in os.listdir(out):                          # buang klip sementara supaya artifact kecil
+        if re.match(r"e\d+s\d+", f):
+            os.remove(os.path.join(out, f))
+    data = _comp_meta(comps, [(starts[i], i) for i in range(n)], ccfg, who="cal")
+
+    if os.environ.get("UPLOAD_YOUTUBE") == "0":
+        print(f"[{pid}] 🧪 DRY-RUN: upload dilewati. Video: {final}")
+        _manual_ref(pid, tid, data, final)
+        return f"[{pid}] DRY-RUN video tersimpan: {final} ({_fmt_ts(real)}, {n} warna)" + (" ⚠️ < 3 menit" if short_warn else "")
+    if short_warn:
+        return f"[{pid}] ERROR: durasi {real:.0f} detik < {need:.0f} (akan dianggap Shorts). Upload dibatalkan; tambah warna (config episodes / kolom colors)."
+    vid = upload_youtube.upload(final, data, ccfg["privacy"], ccfg["token_env"], publish_at=None)
+    print(f"[{pid}] ✅ Terupload: https://youtube.com/watch?v={vid}")
+    used.add(tid)
+    try:
+        db.log_post(ccfg["log_country"], tid, data["title"], vid)
+    except Exception as e:  # noqa: BLE001
+        print(f"[{pid}] ⚠️ Gagal mencatat ke database (video tetap terupload): {str(e)[:150]}")
+    return f"[{pid}] https://youtube.com/watch?v={vid} — {data['title']} ({_fmt_ts(real)}, privacy: {ccfg['privacy']})"
+
+
+def _comp_color_jobs(ccfg: dict):
+    """Kolom colors diisi: urutan sesuai input (min 2 bahan, maks 30). Kosong: otomatis 'episodes' warna yang belum masuk kompilasi Cal
+    (yang sudah pernah jadi video color_mix tunggal didahulukan)."""
+    used = _used_color_topics(ccfg)
+    n = int(ccfg.get("episodes", 8))
+    raw = colormix.requested_colors(os.environ.get("COLORS", ""), 30)
+    items = []
+    if raw:
+        for it in raw:
+            if colorvs.is_versus(it):
+                print(f"⚠️ '{it}' dilewati: kompilasi hanya untuk warna tunggal.")
+                continue
+            try:
+                label, spoken, rgb = colormix.parse_color(it)
+            except ValueError as e:
+                print(f"⚠️ Dilewati: {e}")
+                continue
+            if len(colormix.composition(label, spoken, rgb)["paint_keys"]) < 2:
+                print(f"⚠️ '{it}' dilewati: hanya 1 bahan cat.")
+                continue
+            items.append(it)
+    else:
+        items = _comp_pick(used, n, "colorcomp:", colormix.topic_id)
+        print(f"ℹ️ Kolom warna kosong, otomatis memilih {len(items)} warna: {items}")
+    if not items:
+        return []
+    return [(f"{ccfg['id']}:{len(items)}", (lambda it=items: _process_color_compilation(it, ccfg, used)))]
+
+
 def main() -> int:
     cfg = load_cfg()
     tz = ZoneInfo(cfg["timezone"])
@@ -870,7 +974,8 @@ def main() -> int:
     is_fact = kind == "color_fact"
     is_slime = kind == "slime_mix"
     is_comp = kind == "slime_compilation"
-    is_color = kind in ("color_mix", "color_fact", "slime_mix", "slime_compilation")
+    is_ccomp = kind == "color_compilation"
+    is_color = kind in ("color_mix", "color_fact", "slime_mix", "slime_compilation", "color_compilation")
     dry_run = os.environ.get("UPLOAD_YOUTUBE") == "0"
     # color_mix selalu dijalankan manual: cek jam ramai & kuota harian dilewati. Dry-run juga tidak memposting.
     force = os.environ.get("FORCE") == "1" or dry_run or is_color
@@ -878,6 +983,7 @@ def main() -> int:
         print("🧪 MODE DRY-RUN: video dibuat tapi TIDAK diunggah ke YouTube/Facebook.")
     if is_color:
         print("🎨 MODE COLOR_FACT: video fakta tentang tema warna." if is_fact else
+              "📅 MODE COLOR_COMPILATION: gabungan banyak video color_mix (maskot Cal) jadi satu video panjang (untuk jam tayang)." if is_ccomp else
               "🧙 MODE SLIME_COMPILATION: gabungan banyak episode slime jadi satu video panjang (untuk jam tayang)." if is_comp else
               "🧙 MODE SLIME_MIX: animasi slime penyihir tanpa suara." if is_slime else "🎨 MODE COLOR_MIX: hanya membuat video komposisi warna.")
 
@@ -894,7 +1000,7 @@ def main() -> int:
         write_report(["SKIP: Kuota harian tercapai"])
         return 0
 
-    ccfg = comp_cfg(cfg) if is_comp else slime_cfg(cfg) if is_slime else color_cfg(cfg)
+    ccfg = comp_color_cfg(cfg) if is_ccomp else comp_cfg(cfg) if is_comp else slime_cfg(cfg) if is_slime else color_cfg(cfg)
     if not dry_run:
         # Cek token YouTube dulu: kalau mati, jangan buang kuota Gemini/Cloudflare untuk video yang tak bisa diunggah.
         token_env = ccfg["token_env"] if is_color else "YT_REFRESH_TOKEN"
@@ -911,7 +1017,7 @@ def main() -> int:
             return 1
 
     if is_color:
-        jobs = _fact_jobs(ccfg) if is_fact else _comp_jobs(ccfg) if is_comp else _slime_jobs(ccfg) if is_slime else _color_jobs(cfg, ccfg, dry_run)
+        jobs = _fact_jobs(ccfg) if is_fact else _comp_color_jobs(ccfg) if is_ccomp else _comp_jobs(ccfg) if is_comp else _slime_jobs(ccfg) if is_slime else _color_jobs(cfg, ccfg, dry_run)
     else:
         profiles = cfg.get("profiles")
         if not profiles:
