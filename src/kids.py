@@ -69,7 +69,20 @@ LESSONS = ["mau berbagi", "berani mencoba", "berkata jujur", "sabar menunggu gil
 
 CHARACTER = "Momo"
 STYLE = ("cheerful children's picture book illustration, soft rounded shapes, bright pastel colors, "
-         "friendly, no text, no letters, no logos, empty space at lower left")
+         "plain clean walls, no people, no animals, no text, no letters, no logos")
+# Benda yang selalu membuat AI gambar menulis huruf ngawur; dibuang dari prompt gambar
+TEXT_WORDS = re.compile(r"\b(sign|signs|signboard|poster|posters|banner|banners|label|labels|whiteboard|blackboard|"
+                        r"chalkboard|calendar|chart|charts|letters?|alphabet|text|writing|words?|notice|billboard|"
+                        r"newspaper|clock|number|numbers|children|kids?|boys?|girls?|teachers?|people|persons?)\b", re.I)
+FRIENDS = {"Rani": (255, 170, 190), "Bobo": (130, 190, 255), "Pipi": (255, 222, 110)}
+
+
+def clean_image_prompt(p: str) -> str:
+    p = re.sub(r"\b(?:an?|the|some|many)\s+(?=(?:" + TEXT_WORDS.pattern[3:-3] + r")\b)", "", p, flags=re.I)
+    p = TEXT_WORDS.sub("", p)
+    p = re.sub(r"(?:\s*,)+", ",", p)
+    p = re.sub(r"\b(?:with|and|of|by)\s*(?=,|$)|^\s*(?:with|and)\s+|,\s*(?:and\s+)?(?=,)", "", p, flags=re.I)
+    return re.sub(r"\s{2,}", " ", p).strip(" ,.") or "a cozy colorful empty room"
 # Kata yang membuat naskah ditolak (kekerasan/horor/merek & karakter terkenal)
 BLOCKED = ["bunuh", "mati", "darah", "pisau", "pistol", "senjata", "hantu", "setan", "culik", "rokok", "judi",
            "upin", "ipin", "doraemon", "cocomelon", "nussa", "pinkfong", "baby shark", "mickey", "frozen",
@@ -140,6 +153,7 @@ def pick_topic(ranked: list, used: list):
 # ------------------------------------------------------------------ naskah
 PROMPT = """Kamu penulis cerita anak usia 3-7 tahun. Tulis cerita ORISINAL dalam bahasa Indonesia yang sederhana.
 Tokoh utama: {name}, makhluk kecil bulat berwarna hijau yang penuh rasa ingin tahu.
+Teman Momo: Rani (merah muda), Bobo (biru), Pipi (kuning). Ceritakan minimal satu teman yang benar-benar ikut beraksi.
 Tema pengetahuan: {theme}. Pesan moral: {lesson}.
 
 Aturan:
@@ -149,10 +163,15 @@ Aturan:
 - Ada awal, masalah kecil, usaha, penyelesaian, lalu rangkuman singkat.
 - Sesekali ajukan pertanyaan untuk dijawab penonton dengan suara. Jangan minta komentar, like, atau subscribe.
 - Tepat {n} adegan, tiap adegan 2-3 kalimat (20-28 kata). Total minimal {words} kata.
+- Gambar tiap adegan HANYA latar dan benda; Momo dan teman digambar terpisah. Jadi image_prompt tidak boleh
+  menyebut orang, anak, hewan, tokoh, papan nama, poster, papan tulis, jam, kalender, buku bertulisan, atau huruf/angka.
+- Sebut warna setiap benda penting di image_prompt persis seperti di narasi (misal narasi "krayon merah dan biru"
+  -> "a red crayon and a blue crayon on a wooden table"). Jangan menambah benda berwarna lain yang mencolok.
+- "friends": nama teman yang tampil di adegan itu (0-2 dari Rani, Bobo, Pipi), sesuai narasi.
 
 Balas HANYA JSON:
 {{"title": "judul maks 60 huruf", "description": "2 kalimat", "tags": ["..."],
- "scenes": [{{"narration": "...", "image_prompt": "latar dan benda dalam bahasa Inggris, maks 25 kata, tanpa tokoh utama"}}]}}"""
+ "scenes": [{{"narration": "...", "friends": ["Rani"], "image_prompt": "latar dan benda dalam bahasa Inggris, maks 25 kata"}}]}}"""
 
 
 def check_script(data: dict, min_words: int) -> str:
@@ -243,8 +262,37 @@ def draw_momo(folder: str) -> dict:
     return {**paths, "w": w, "h": h, "face_x": 70, "face_y": 120}
 
 
+def draw_friends(folder: str) -> dict:
+    """Teman Momo, digambar dengan kode agar selalu sama. Hasil: {nama: path png 300x300}."""
+    os.makedirs(folder, exist_ok=True)
+    ink = (45, 45, 70, 255)
+    out = {}
+    for name, rgb in FRIENDS.items():
+        col = rgb + (255,)
+        img = Image.new("RGBA", (300, 300))
+        d = ImageDraw.Draw(img)
+        if name == "Rani":    # dua kuncir
+            d.ellipse([10, 40, 80, 130], fill=col, outline=ink, width=6)
+            d.ellipse([220, 40, 290, 130], fill=col, outline=ink, width=6)
+        elif name == "Bobo":  # satu antena
+            d.line([150, 10, 150, 50], fill=ink, width=7)
+            d.ellipse([132, 0, 168, 36], fill=(255, 120, 120, 255), outline=ink, width=5)
+        else:                 # jambul kecil
+            d.polygon([(125, 50), (150, 5), (175, 50)], fill=col, outline=ink)
+        d.ellipse([20, 40, 280, 290], fill=col, outline=ink, width=8)
+        d.ellipse([50, 170, 88, 196], fill=(255, 130, 140, 255))
+        d.ellipse([212, 170, 250, 196], fill=(255, 130, 140, 255))
+        for x in (105, 195):
+            d.ellipse([x - 17, 110, x + 17, 156], fill=ink)
+            d.ellipse([x - 9, 117, x + 1, 129], fill=(255, 255, 255, 255))
+        d.arc([118, 150, 182, 198], 20, 160, fill=ink, width=7)
+        out[name] = os.path.join(folder, f"{name}.png")
+        img.save(out[name])
+    return out
+
+
 def _subtitles(text: str, dur: float, w: int, h: int, base: str) -> list:
-    parts = video._chunks(text, max_chars=38, max_words=7)
+    parts = video._chunks(text, max_chars=34, max_words=6)
     total = sum(len(p) for p in parts) or 1
     t, out = 0.0, []
     for i, p in enumerate(parts):
@@ -252,25 +300,27 @@ def _subtitles(text: str, dur: float, w: int, h: int, base: str) -> list:
         tf = f"{base}_sub{i}.txt"
         with open(tf, "w", encoding="utf-8") as f:
             f.write(p)
-        fs = int(min(h * 0.055, w * 0.68 / (0.65 * max(len(p), 1))))
+        fs = int(min(h * 0.07, w * 0.88 / (0.62 * max(len(p), 1))))
         out.append(f"drawtext=fontfile={video.FONT}:textfile={tf}:expansion=none:fontsize={fs}:fontcolor=white:"
-                   f"borderw=5:bordercolor=black:x=(w-text_w)/2+{int(w * 0.08)}:y={int(h * 0.88)}:"
-                   f"enable='between(t,{t:.2f},{t + d:.2f})'")
+                   f"borderw=4:bordercolor=black:box=1:boxcolor=black@0.5:boxborderw=16:"
+                   f"x=(w-text_w)/2:y={int(h * 0.865)}:enable='between(t,{t:.2f},{t + d:.2f})'")
         t += d
     return out
 
 
-def make_clip(image: str, audio: str, out: str, w: int, h: int, text: str, momo: dict) -> None:
+def make_clip(image: str, audio: str, out: str, w: int, h: int, text: str, momo: dict, friends: list = ()) -> None:
     dur = video._duration(audio)
     frames = int(dur * 30) + 1
     zw, zh = int(w * 1.5), int(h * 1.5)
-    x0, y0 = 40, h - momo["h"] - 30
+    x0, y0 = 60, int(h * 0.82) - momo["h"]  # tokoh di atas pita subtitle
     bob = f"{y0}+8*sin(2*PI*t/2.2)"
     speak = mascot.expr(mascot.speech_intervals(audio))
     blink = mascot.expr(mascot.blink_intervals(dur))
     inputs = ["-i", image]
     for k in ("base", "mouth", "blink", "blinkmouth"):
         inputs += ["-loop", "1", "-framerate", "30", "-i", momo[k]]
+    for fp in friends:
+        inputs += ["-loop", "1", "-framerate", "30", "-i", fp]
     fx, fy = x0 + momo["face_x"], f"{bob}+{momo['face_y']}"
     graph = [
         f"[0:v]scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={zw}:{zh},"
@@ -279,10 +329,17 @@ def make_clip(image: str, audio: str, out: str, w: int, h: int, text: str, momo:
         f"[a][2:v]overlay=x={fx}:y='{fy}':enable='{speak}*(1-{blink})':format=auto[b]",
         f"[b][3:v]overlay=x={fx}:y='{fy}':enable='(1-{speak})*{blink}':format=auto[c]",
         f"[c][4:v]overlay=x={fx}:y='{fy}':enable='{speak}*{blink}':format=auto[d]",
-        "[d]" + ",".join(_subtitles(text, dur - 0.35, w, h, os.path.splitext(out)[0]) + ["format=yuv420p"]) + "[v]",
     ]
+    last = "d"
+    for k in range(len(friends)):  # teman di sisi kanan, naik-turun dengan fase berbeda
+        fxk = w - 60 - 300 - k * 340
+        fyk = f"{int(h * 0.82) - 300}+8*sin(2*PI*t/2.2+{1.7 * (k + 1)})"
+        graph.append(f"[{last}][{5 + k}:v]overlay=x={fxk}:y='{fyk}':format=auto[f{k}]")
+        last = f"f{k}"
+    graph.append(f"[{last}]" + ",".join(_subtitles(text, dur - 0.35, w, h, os.path.splitext(out)[0])
+                                         + ["format=yuv420p"]) + "[v]")
     video._run(["ffmpeg", "-y", *inputs, "-i", audio, "-filter_complex", ";".join(graph),
-                "-map", "[v]", "-map", "5:a", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-map", "[v]", "-map", f"{5 + len(friends)}:a", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-t", f"{dur:.3f}", "-r", "30", out])
 
 
@@ -293,16 +350,18 @@ def produce(tid: str, theme: str, lesson: str, cfg: dict, out: str, dry_run: boo
     data = write_script(theme, lesson, cfg)
     w, h = cfg["width"], cfg["height"]
     momo = draw_momo(os.path.join(out, "momo"))
+    fpng = draw_friends(os.path.join(out, "friends"))
     images.LAST_GOOD_IMAGE = None
 
     clips, ai_count = [], 0
     for i, sc in enumerate(data["scenes"]):
         img, aud, clip = (os.path.join(out, f"s{i:02d}.{e}") for e in ("png", "mp3", "mp4"))
-        images.make_image(f"{sc['image_prompt']}. {STYLE}", img, w, h)
+        images.make_image(f"{clean_image_prompt(sc['image_prompt'])}. {STYLE}", img, w, h)
         ai_ok = images.LAST_GOOD_IMAGE == img  # hanya diisi bila AI benar-benar membuat gambar ini
         ai_count += ai_ok
         make_voice(sc["narration"], cfg, aud)
-        make_clip(img, aud, clip, w, h, sc["narration"], momo)
+        names = [n for n in dict.fromkeys(sc.get("friends") or []) if n in fpng][:2]
+        make_clip(img, aud, clip, w, h, sc["narration"], momo, [fpng[n] for n in names])
         clips.append(os.path.abspath(clip))
         print(f"[kids] Adegan {i + 1}/{len(data['scenes'])} selesai{'' if ai_ok else ' (latar cadangan)'}")
 
