@@ -39,6 +39,11 @@
     "min_seconds": 185,
     "scenes": ["hook", "guess", "mix", "screen", "fact", "recap"]
   },
+  "color_fact": {
+    "facts": 12,
+    "min_seconds": 185,
+    "subtitles": true
+  },
   "kids_trend": {
     "auto_publish": false,
     "videos_per_run": 2,

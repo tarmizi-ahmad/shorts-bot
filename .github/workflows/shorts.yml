@@ -19,7 +19,7 @@ on:
           - color_compilation
         default: history
       colors:
-        description: "slime_mix: warna tunggal (animasi slime tanpa suara, durasi otomatis). slime_compilation: daftar warna (urutan sesuai input, 8-30 warna, dipisah koma) digabung jadi SATU video panjang > 3 menit; kosong = otomatis 12 warna. color_compilation: sama, tapi versi maskot Cal (video color_mix asli), kosong = otomatis 8 warna. color_mix: warna tunggal (orange, teal, #336699) atau perbandingan (banana vs lemon), dipisah koma; kosong = otomatis. color_fact: TEMA tentang warna (mis. buta warna), dipisah titik koma"
+        description: "slime_mix: warna tunggal (animasi slime tanpa suara, durasi otomatis). slime_compilation: daftar warna (urutan sesuai input, 8-30 warna, dipisah koma) digabung jadi SATU video panjang > 3 menit; kosong = otomatis 12 warna. color_compilation: sama, tapi versi maskot Cal (video color_mix asli), kosong = otomatis 8 warna. color_mix: warna tunggal (orange, teal, #336699) atau perbandingan (banana vs lemon), dipisah koma; kosong = otomatis. color_fact: video PANJANG landscape 16:9 > 3 menit (untuk jam tayang) tentang TEMA warna (mis. burgundy, buta warna), dipisah titik koma; kosong = otomatis dari antrean warna paling dicari"
         type: string
         default: ""
       length:

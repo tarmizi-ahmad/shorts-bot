@@ -40,7 +40,7 @@ def _chunks(text: str, max_chars: int = 16, max_words: int = 3) -> list[str]:
     return out
 
 
-def _subtitle_filters(text: str, dur: float, w: int, h: int, base: str) -> str:
+def _subtitle_filters(text: str, dur: float, w: int, h: int, base: str, sub_y: float = SUB_Y) -> str:
     """drawtext per potongan 3 kata, waktu sebanding panjang huruf."""
     parts = _chunks(text)
     if not parts:
@@ -57,7 +57,7 @@ def _subtitle_filters(text: str, dur: float, w: int, h: int, base: str) -> str:
         filters.append(
             f"drawtext=fontfile={FONT}:textfile={tf}:expansion=none:"
             f"fontsize={fs}:fontcolor=white:borderw=6:bordercolor=black:"
-            f"x=(w-text_w)/2:y={int(h * SUB_Y)}:"
+            f"x=(w-text_w)/2:y={int(h * sub_y)}:"
             f"enable='between(t,{t:.2f},{t + d:.2f})'"
         )
         t += d
@@ -79,7 +79,7 @@ def _year_filter(year, h: int) -> str:
 
 
 def make_clip(image: str, audio: str, out: str, w: int, h: int, text: str = "",
-              cal: dict | None = None, year=None, zoom: bool = True, frames: bool = False, fps_in: int = 30) -> None:
+              cal: dict | None = None, year=None, zoom: bool = True, frames: bool = False, fps_in: int = 30, sub_y: float = SUB_Y) -> None:
     """cal = hasil mascot.prepare(); bila None, klip tanpa maskot. zoom=False: latar diam (untuk grafik/angka).
     frames=True: image adalah pola urutan bingkai (mis. dir/f_%03d.png) yang diperpanjang sampai audio selesai."""
     dur = _duration(audio)
@@ -123,7 +123,7 @@ def make_clip(image: str, audio: str, out: str, w: int, h: int, text: str = "",
     else:
         graph.append(bg + "[bg]")
 
-    tail = [f for f in (_year_filter(year, h), _subtitle_filters(text, dur, w, h, base)) if f]
+    tail = [f for f in (_year_filter(year, h), _subtitle_filters(text, dur, w, h, base, sub_y)) if f]
     tail.append("format=yuv420p")
     graph.append(f"[{last}]" + ",".join(tail) + "[v]")
 
