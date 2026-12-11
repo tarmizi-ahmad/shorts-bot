@@ -375,9 +375,15 @@ def _used_color_topics(ccfg: dict) -> set:
         return set()
 
 
+def fact_cfg(cfg: dict) -> dict:
+    """color_fact = video PANJANG landscape 16:9 (> 3 menit) demi jam tayang. Timpa lewat blok "color_fact" di config.json."""
+    return {**color_cfg(cfg), "id": "color_fact", "width": 1920, "height": 1080, "max_per_run": 1, "facts": colorfact.LONG_FACTS,
+            "min_seconds": 185, "subtitles": True, **cfg.get("color_fact", {})}
+
+
 def _fact_jobs(ccfg: dict):
-    """Mode color_fact: tiap tema di kolom 'colors' (dipisah ; atau baris baru) menjadi satu video fakta.
-    Kolom kosong: otomatis memilih tema dari antrean THEMES yang belum pernah dibuat."""
+    """Mode color_fact: tiap tema di kolom 'colors' (dipisah ; atau baris baru) menjadi satu video panjang.
+    Kolom kosong: otomatis memilih dari antrean THEMES_LONG (warna yang paling banyak dicari + topik penasaran) yang belum pernah dibuat."""
     themes = colorfact.split_themes(os.environ.get("COLORS", ""))
     limit = int(ccfg["max_per_run"])
     used = _used_color_topics(ccfg)
@@ -385,15 +391,13 @@ def _fact_jobs(ccfg: dict):
         if len(themes) > limit:
             print(f"⚠️ {len(themes)} tema, dibatasi {limit} per run. Sisanya diabaikan.")
         return [(f"color_fact:{t}", (lambda t=t: _process_fact(t, ccfg, used))) for t in themes[:limit]]
-    taken = set()
-    peek = []
-    probe = set(taken)
+    taken, probe, peek = set(), set(), []
     for _ in range(limit):
-        nxt = colorfact.pick_auto(used, probe)
+        nxt = colorfact.pick_auto(used, probe, colorfact.THEMES_LONG, "factlong")
         if not nxt:
             break
         peek.append(nxt[0])
-        probe.add(colorfact.topic_for(nxt[1]))
+        probe.add(colorfact.topic_for(nxt[1], "factlong"))
     print(f"ℹ️ Kolom tema kosong, otomatis memilih dari antrean: {peek}")
     return [(f"color_fact:auto{i + 1}", (lambda: _auto_fact(ccfg, used, taken))) for i in range(len(peek))]
 
@@ -402,10 +406,10 @@ def _auto_fact(ccfg: dict, used: set, taken: set) -> str:
     """Ambil tema otomatis berikutnya; bila artikelnya tidak cocok atau faktanya kurang, coba tema berikutnya (maks 4 percobaan)."""
     last = None
     for _ in range(4):
-        nxt = colorfact.pick_auto(used, taken)
+        nxt = colorfact.pick_auto(used, taken, colorfact.THEMES_LONG, "factlong")
         if not nxt:
             break
-        taken.add(colorfact.topic_for(nxt[1]))
+        taken.add(colorfact.topic_for(nxt[1], "factlong"))
         try:
             return _process_fact(nxt[0], ccfg, used, preset=nxt)
         except (colorfact.ThemeRejected, RuntimeError) as e:
@@ -417,9 +421,8 @@ def _auto_fact(ccfg: dict, used: set, taken: set) -> str:
 
 def _process_fact(theme: str, ccfg: dict, used: set, preset=None) -> str:
     pid = "color_fact"
-    long_mode = _color_length(ccfg) == "long"
-    print(f"\n{'='*60}\n🎨 MEMULAI MODE: COLOR_FACT -> {theme} ({'60 detik' if long_mode else 'pendek'})\n{'='*60}")
-    data = colorfact.generate(theme, 4 if long_mode else 2, long_mode, preset)
+    print(f"\n{'='*60}\n🎨 MEMULAI MODE: COLOR_FACT (video panjang landscape) -> {theme}\n{'='*60}")
+    data = colorfact.generate_long(theme, int(ccfg.get("facts", colorfact.LONG_FACTS)), preset)
     tid = data["topic_id"]
     if tid in used and os.environ.get("FORCE") != "1":
         return f"[{pid}] ⏭️ '{theme}' sudah pernah dibuat ({tid} ada di database). Dilewati. Pakai force untuk membuat ulang."
@@ -427,38 +430,44 @@ def _process_fact(theme: str, ccfg: dict, used: set, preset=None) -> str:
     data["made_for_kids"] = bool(ccfg.get("made_for_kids", False))
     out = os.path.join(OUT_DIR, pid, re.sub(r"[^a-z0-9]+", "_", tid.lower()))
     os.makedirs(out, exist_ok=True)
-    cal = mascot.prepare("modern", "Colors", os.path.join(out, "cal"))
     w, h = ccfg["width"], ccfg["height"]
-    clips = []
+    subs = bool(ccfg.get("subtitles", True))  # teks dibakar ke video (bukan file .srt)
+    clips, durs = [], []
     for i, sc in enumerate(data["scenes"]):
         aud, clip = (os.path.join(out, f"s{i}.{e}") for e in ("mp3", "mp4"))
         tts.make_voice(sc["narration"], ccfg["voice"], aud)
         fdir = os.path.join(out, f"f{i}")
-        src = colorfact.render(sc, data["label"], fdir, w, h, video._duration(aud) + 0.3)
-        video.make_clip(src, aud, clip, w, h, sc["narration"], cal, None, zoom=False, frames=True, fps_in=colorlong.FPS)
+        dur = video._duration(aud) + 0.3
+        src = colorfact.render_wide(sc, data["label"], fdir, w, h, dur)
+        video.make_clip(src, aud, clip, w, h, sc["narration"] if subs else "", None, None, zoom=False, frames=True,
+                        fps_in=colorlong.FPS, sub_y=0.80)
         shutil.rmtree(fdir, ignore_errors=True)
         clips.append(clip)
+        durs.append(_probe_dur(clip))
         print(f"[{pid}] Scene {i + 1}/{len(data['scenes'])} selesai ({sc['kind']})")
     final = os.path.join(out, "final.mp4")
     video.concat(clips, os.path.join(out, "list.txt"), final)
-    print(f"[{pid}] Durasi video: {video._duration(final):.1f} detik")
+    real = video._duration(final)
+    print(f"[{pid}] Durasi video: {_fmt_ts(real)} ({real:.1f} detik), {w}x{h}")
+    need = float(ccfg.get("min_seconds", 185))
+    if real < need:
+        raise RuntimeError(f"Video hanya {real:.0f} detik (< {need:.0f}). Upload dibatalkan agar tidak dihitung sebagai Short / "
+                           "tanpa jam tayang. Coba tema lain atau tambah 'facts' di config.json.")
+    data["description"] = data["description"].replace("{CHAPTERS}", "Chapters:\n" + colorfact.chapters(data["scenes"], durs))
 
     if os.environ.get("UPLOAD_YOUTUBE") == "0":
         print(f"[{pid}] 🧪 DRY-RUN: upload dilewati. Video: {final}")
         _manual_ref(pid, tid, data, final)
-        return f"[{pid}] DRY-RUN video tersimpan: {final} | tema '{theme}' | artikel sumber: {data.get('source') or '(tidak ada)'}"
+        return f"[{pid}] DRY-RUN video tersimpan: {final} ({_fmt_ts(real)}) | tema '{theme}' | artikel sumber: {data.get('source') or '(tidak ada)'}"
 
-    slot = _next_slot(ccfg, ccfg["log_country"])
-    vid = upload_youtube.upload(final, data, ccfg["privacy"], ccfg["token_env"], publish_at=slot[0] if slot else None)
-    if slot:
-        _log_sched(ccfg["log_country"], slot[0], vid)
-    print(f"[{pid}] ✅ Terupload: https://youtube.com/shorts/{vid}" + (f" (tayang publik {slot[1]})" if slot else ""))
+    vid = upload_youtube.upload(final, data, ccfg["privacy"], ccfg["token_env"], publish_at=None)
+    print(f"[{pid}] ✅ Terupload: https://youtube.com/watch?v={vid}")
     used.add(tid)
     try:
         db.log_post(ccfg["log_country"], tid, data["title"], vid)
     except Exception as e:  # noqa: BLE001
         print(f"[{pid}] ⚠️ Gagal mencatat ke database (video tetap terupload): {str(e)[:150]}")
-    return (f"[{pid}] https://youtube.com/shorts/{vid} — {data['title']} ({'tayang ' + slot[1] if slot else 'privacy: ' + ccfg['privacy']})"
+    return (f"[{pid}] https://youtube.com/watch?v={vid} — {data['title']} ({_fmt_ts(real)}, privacy: {ccfg['privacy']})"
             f" | tema '{theme}' | artikel sumber: {data.get('source') or '(tidak ada)'}")
 
 
@@ -1000,7 +1009,7 @@ def main() -> int:
         write_report(["SKIP: Kuota harian tercapai"])
         return 0
 
-    ccfg = comp_color_cfg(cfg) if is_ccomp else comp_cfg(cfg) if is_comp else slime_cfg(cfg) if is_slime else color_cfg(cfg)
+    ccfg = fact_cfg(cfg) if is_fact else comp_color_cfg(cfg) if is_ccomp else comp_cfg(cfg) if is_comp else slime_cfg(cfg) if is_slime else color_cfg(cfg)
     if not dry_run:
         # Cek token YouTube dulu: kalau mati, jangan buang kuota Gemini/Cloudflare untuk video yang tak bisa diunggah.
         token_env = ccfg["token_env"] if is_color else "YT_REFRESH_TOKEN"
